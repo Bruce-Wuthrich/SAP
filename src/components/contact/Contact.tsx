@@ -7,22 +7,65 @@ import { services } from '../blockMain/Services';
 
 export function Contact({ estimate }: { estimate: boolean }) {
   const [status, setStatus] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  function submitEnquiry(event: FormEvent<HTMLFormElement>) {
+
+  async function submitEnquiry(event: FormEvent<HTMLFormElement>) {
+    // Empèche le rechargement de la page
     event.preventDefault();
+
+    // Récupère le formulaire
     const form = event.currentTarget;
+
+    // Récupère les données saisies
     const enquiry = Object.fromEntries(new FormData(form).entries());
+    console.log("Données envoyées par React :", enquiry);
+    // Ajoute le type de damnde
     enquiry.type = 'contact';
+
     try {
-      const stored = JSON.parse(localStorage.getItem('sap-enquiries') || '[]');
-      const enquiries = Array.isArray(stored) ? stored : [];
-      localStorage.setItem('sap-enquiries', JSON.stringify([
-        ...enquiries, { ...enquiry, createdAt: new Date().toISOString() },
-      ]));
-      setStatus('Your enquiry is saved on this device. This preview does not send messages to SAP. Please email us to get in touch.');
+
+      setIsSubmitting(true);
+      setStatus("Sending your enquiry...");
+
+      // Envoie les donnée au backend Express 
+      const response = await fetch(
+        //VITE_API_URL=https://api.forma.studio (En prod)
+        `${import.meta.env.VITE_API_URL}/send-email`,
+
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify(enquiry)
+        }
+      );
+
+      // Récupère la réponse du backend
+      const result = await response.json()
+
+      // Vérifie si le serveru a retounré une erreur
+      if (!response.ok){
+        throw new Error(result.error || "Something went wrong");
+      }
+
+      // Message de confirmation
+      setStatus("Your enquiry has been sent succesfully!");
+
+      // Vide les champs du formulaire
       form.reset();
-    } catch {
-      setStatus('We couldn’t save your enquiry on this device. Please contact us by email instead.');
+
+    } catch (error) {
+
+      setStatus(
+        error instanceof Error
+        ? error.message
+        : "Unable to send your enquiry"
+      );
+    } finally {
+      // Récative le bouton dans tou les cas
+      setIsSubmitting(false);
     }
   }
 
@@ -88,9 +131,23 @@ export function Contact({ estimate }: { estimate: boolean }) {
                 <textarea id="contact-message" name="message" required maxLength={5000} rows={4} className="contact-field resize-y" />
               </label>
             </div>
-            <p className="mt-6 text-sm leading-6 text-muted">Preview form: your details are saved only in this browser, not sent to SAP. You can also contact us directly by email.</p>
-            <button type="submit" className="mt-7 inline-flex min-h-12 items-center justify-between gap-8 bg-action px-6 py-4 text-sm text-action-ink transition hover:bg-action-hover focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-4">Save enquiry locally <Arrow diagonal /></button>
-            <p role="status" className="mt-5 text-sm leading-7">{status}</p>
+            
+            <p className="mt-6 text-sm leading-6 text-muted">
+              Your information will be sent securely to our team.
+            </p>
+
+            <button
+              type="submit"
+              disabled={isSubmitting}
+              className="mt-7 inline-flex min-h-12 items-center justify-between gap-8 bg-action px-6 py-4 text-sm text-action-ink transition hover:bg-action-hover focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-4 disabled:opacity-50"
+            >
+              {isSubmitting ? "Sending..." : "Send enquiry"}
+              <Arrow diagonal />
+            </button>
+
+            <p role="status" aria-live="polite" className="mt-5 text-sm leading-7">
+              {status}
+            </p>
           </form>
         </div>}
       </section>

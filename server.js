@@ -9,8 +9,14 @@ dotenv.config();
 const app = express();
 
 app.use(cors({
-    origin: "http://localhost:5173"
+    origin: "http://localhost:8443"
 }));
+
+// Verification
+app.use((req, res, next) => {
+    console.log("Requête reçue :", req.method, req.url);
+    next();
+});
 
 app.use(express.json());
 
@@ -19,24 +25,47 @@ const resend = new Resend(process.env.RESEND_API_KEY);
 
 app.post("/send-email", async (req, res) => {
     try {
+
+        console.log("Données reçues par Express :", req.body);
         // Récupère les différents éléments contenus dans le corps de la requête envoyée par React
-        const { email, subject, message } = req.body;
+        const { 
+                name,
+                email, 
+                subject, 
+                message,
+                company,
+                phone,
+                service,
+            } = req.body;
 
         // Vérifie si les informations sont remplies.
         // Si un champ est manquant, renvoie une erreur avec le statut HTTP 400.
-        if (!email || !subject || !message) {
+        if (!name || !email || !subject || !message) {
             return res.status(400).json({
                 error: "Tous les champs sont obligatoires"
             });
         }
 
-        // Attend la réponse de Resend avant de poursuivre l'exécution
+        // Prépare et envoie l'email avec Resend
         const { data, error } = await resend.emails.send({
-            from: "Mon Projet <onboarding@resend.dev>",
+                                // MAIL A CHANGER!!!
+            from: "SAP studio <onboarding@resend.dev>",
             to: ["destinataire@example.com"],
             replyTo: email,
-            subject: subject,
-            text: message
+            subject: `Nouvelle demande de contact - ${name}`,
+
+            text: `
+            Nouvelle demande de contact
+            
+            Nom : ${name}
+            Email : ${email}
+            Entreprise : ${company || "Non renseignée"}
+            Téléphone : ${phone || "Non renseignée"}
+            Service : ${service || "Non renseignée"}
+            
+            Message :
+            ${message}
+                `
         });
 
         // Vérifie si Resend a rencontré une erreur lors de l'envoi
