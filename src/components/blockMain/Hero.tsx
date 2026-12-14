@@ -17,12 +17,12 @@ export function Hero() {
         </h1>
         <div className="max-w-70 pb-1 lg:mb-1">
           <p className="text-sm leading-relaxed">We turn ideas into experiences.<br />Thoughtfully designed. Precisely produced.<br />Remembered long after.</p>
-          <a href="#work" className="mt-5 inline-flex min-h-11 items-center gap-3 border-b border-white pb-1 text-sm focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white">Discover our work <Arrow diagonal /></a>
+          <a href="/#work" className="mt-5 inline-flex min-h-11 items-center gap-3 border-b border-white pb-1 text-sm focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white">Discover our work <Arrow diagonal /></a>
         </div>
       </div>
       <div className="mt-auto flex items-end justify-between gap-4 pt-36 pb-6">
         <div><p className="mb-2 text-sm tracking-[0.13em] text-secondary">FROM VISION TO REALITY</p><p className="text-lg tracking-tight">Extraordinary is in the details.</p></div>
-        <a href="#work" aria-label="Explore our projects" className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-white/70 hover:bg-white hover:text-black focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white"><Arrow diagonal /></a>
+        <a href="/#work" aria-label="Explore our projects" className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-white/70 hover:bg-white hover:text-black focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white"><Arrow diagonal /></a>
       </div>
       <div className="flex flex-wrap justify-between gap-3 border-t border-white/50 py-4 text-sm tracking-[0.07em]"><span>CONCEPT. CRAFT. CONNECTION.</span><span>BASED IN EUROPE. WORKING EVERYWHERE.</span></div>
     </section>
