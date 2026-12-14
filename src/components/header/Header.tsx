@@ -8,7 +8,7 @@ export function Header({ darkMode, onToggleTheme, pageHash }: { darkMode: boolea
   return (
     <>
     <header className="mx-6 flex min-h-26 items-center justify-between gap-3 border-b border-line md:mx-12 lg:mx-16">
-      <a href="#" aria-label="SAP home" className={`site-link text-[35px] font-semibold tracking-[-2px]`}>SAP<span className="-ml-3 self-start pt-2 text-lg">®</span></a>
+      <a href="/" aria-label="SAP home" className={`site-link text-[35px] font-semibold tracking-[-2px]`}>SAP<span className="-ml-3 self-start pt-2 text-lg">®</span></a>
       <Nav pageHash={pageHash} />
       <div className="flex items-center gap-3 md:gap-6">
         <TalkMenu pageHash={pageHash} />

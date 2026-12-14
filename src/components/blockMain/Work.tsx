@@ -29,7 +29,7 @@ export function Work() {
               <h3 className="mt-2 text-2xl tracking-[-0.04em]">{project.name}</h3>
               <p className="mt-2 text-sm text-muted">{project.type}</p>
             </button>
-            {selectedProject === index && <div className="mt-5 border-t border-line pt-5"><p className="max-w-lg text-sm leading-7 text-muted">{project.detail}</p><a href="#contact" className={`site-link mt-3 text-sm underline underline-offset-4`}>Create something with us <Arrow /></a></div>}
+            {selectedProject === index && <div className="mt-5 border-t border-line pt-5"><p className="max-w-lg text-sm leading-7 text-muted">{project.detail}</p><a href="/formulaire" className={`site-link mt-3 text-sm underline underline-offset-4`}>Create something with us <Arrow /></a></div>}
           </article>
         ))}
       </div>

@@ -72,7 +72,7 @@ export function Contact({ estimate }: { estimate: boolean }) {
   return (
     <main id="contact">
       <section className="px-6 pt-10 pb-16 md:px-12 md:pt-14 md:pb-24 lg:px-16" aria-labelledby="contact-heading">
-        <a href="#" className="inline-flex min-h-11 items-center gap-3 text-sm underline underline-offset-4 focus-visible:ring-2 focus-visible:ring-primary">
+        <a href="/" className="inline-flex min-h-11 items-center gap-3 text-sm underline underline-offset-4 focus-visible:ring-2 focus-visible:ring-primary">
           <span aria-hidden="true">←</span> Back to the studio
         </a>
         <div className="mt-10 border-b border-primary/25 pb-12 md:mt-14">
@@ -85,7 +85,7 @@ export function Contact({ estimate }: { estimate: boolean }) {
         </div>
         <nav aria-label="Enquiry type" className="mt-8 inline-grid max-w-full grid-cols-2 gap-1 rounded-full border border-line bg-sand-light p-1">
           {talkLinks.map(({ label, href }) => {
-            const active = href === (estimate ? '#estimate' : '#contact');
+            const active = href.includes('estimate') === estimate;
             return (
               <a key={href} href={href} aria-current={active ? 'page' : undefined} className={`inline-flex min-h-11 items-center justify-center rounded-full px-5 text-sm font-semibold focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary ${active ? 'bg-action text-switch-ink focus-visible:outline-switch-ink' : 'hover:bg-sand-deep'}`}>
                 {label}

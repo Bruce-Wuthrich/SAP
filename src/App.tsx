@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { Header } from './components/header/Header';
 import { Hero } from './components/blockMain/Hero';
 import { Approach } from './components/blockMain/Approach';
@@ -8,7 +9,28 @@ import { LetsTalk } from './components/blockMain/LetsTalk';
 import { Contact } from './components/contact/Contact';
 import { Footer } from './components/footer/Footer';
 
-export default function App() {
+function ScrollToHash() {
+  const location = useLocation();
+  useEffect(() => {
+    const hash = window.location.hash;
+    if (window.location.pathname !== '/' || !hash) return;
+    const timer = window.setTimeout(() => {
+      document.getElementById(decodeURIComponent(hash.slice(1)))?.scrollIntoView();
+    }, 100);
+    return () => window.clearTimeout(timer);
+  }, [location.pathname, location.hash]);
+  return null;
+}
+
+function HomePage() {
+  return <main><Hero /><Approach /><Work /><Services /><LetsTalk /></main>;
+}
+
+function AdminPage() {
+  return <main className="min-h-[60vh] px-6 py-20 md:px-12 lg:px-16"><h1 className="text-4xl">Admin</h1><p className="mt-4 text-muted">Espace d’administration à construire.</p></main>;
+}
+
+function Site() {
   const [darkMode, setDarkMode] = useState(() => {
     try {
       const saved = localStorage.getItem('sap-theme');
@@ -20,44 +42,27 @@ export default function App() {
     try { localStorage.setItem('sap-theme', darkMode ? 'dark' : 'light'); }
     catch { /* The toggle still works for this session. */ }
   }, [darkMode]);
-  const [pageHash, setPageHash] = useState(() => window.location.hash);
-  const contactPage = pageHash === '#contact' || pageHash === '#estimate';
+  const location = useLocation();
+  const pageHash = location.search === '?estimate' ? '#estimate' : location.pathname === '/formulaire' ? '#contact' : location.hash;
+  const contactPage = location.pathname === '/formulaire';
   useEffect(() => {
-    function navigate() {
-      const hash = window.location.hash;
-      const isContact = hash === '#contact' || hash === '#estimate';
-      setPageHash(hash);
-      requestAnimationFrame(() => {
-        if (isContact || !window.location.hash) window.scrollTo(0, 0);
-        else document.getElementById(window.location.hash.slice(1))?.scrollIntoView();
-        if (isContact) document.getElementById('contact-heading')?.focus({ preventScroll: true });
-      });
-    }
-    window.addEventListener('hashchange', navigate);
-    return () => window.removeEventListener('hashchange', navigate);
-  }, []);
+    if (contactPage) requestAnimationFrame(() => document.getElementById('contact-heading')?.focus({ preventScroll: true }));
+  }, [contactPage]);
 
   return (
     <div data-theme={darkMode ? 'dark' : 'light'} className="site-shell">
-  <Header
-    darkMode={darkMode}
-    onToggleTheme={() => setDarkMode(value => !value)}
-    pageHash={pageHash}
-  />
-
-  {contactPage && (
-    <Contact estimate={pageHash === '#estimate'} />
-  )}
-
-  <main hidden={contactPage}>
-    <Hero />
-    <Approach />
-    <Work />
-    <Services />
-    <LetsTalk />
-  </main>
-
-  <Footer />
-</div>
+      <ScrollToHash />
+      <Header key={location.pathname + pageHash} darkMode={darkMode} onToggleTheme={() => setDarkMode(value => !value)} pageHash={pageHash} />
+      <Routes>
+        <Route path="/" element={<HomePage />} />
+        <Route path="/formulaire" element={<Contact key={pageHash} estimate={pageHash === '#estimate'} />} />
+        <Route path="/admin" element={<AdminPage />} />
+      </Routes>
+      <Footer />
+    </div>
   );
+}
+
+export default function App() {
+  return <BrowserRouter><Site /></BrowserRouter>;
 }

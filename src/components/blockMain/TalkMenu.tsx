@@ -20,7 +20,7 @@ export function TalkMenu( { pageHash }: { pageHash: string } ) {
       </summary>
       <div className="absolute right-0 top-full z-20 mt-2 min-w-40 border border-line bg-sand-light p-2 shadow-lg">
         {talkLinks.map(({ label, href }) => (
-          <a key={href} href={href} aria-current={pageHash === href ? 'page' : undefined} className={`site-link flex px-3 text-sm hover:bg-sand-deep`} onClick={event => {
+          <a key={href} href={href} aria-current={pageHash === (href.includes('estimate') ? '#estimate' : '#contact') ? 'page' : undefined} className={`site-link flex px-3 text-sm hover:bg-sand-deep`} onClick={event => {
             const disclosure = event.currentTarget.closest('details');
             if (disclosure) {
               disclosure.open = false;
