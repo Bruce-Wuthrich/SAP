@@ -1,18 +1,28 @@
 {
   "name": "figma-make-app",
-  "private": true,
   "version": "1.0.0",
+  "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:api": "node server.js",
+    "start": "node server.js",
     "build": "vite build",
     "preview": "vite preview",
-    "format": "oxfmt"
+    "test": "node --test test/*.test.js",
+    "typecheck": "tsc --noEmit",
+    "format": "oxfmt",
+    "format:check": "oxfmt --check src server server.js test vite.config.ts",
+    "check": "npm run test && npm run typecheck && npm run build"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.120.1",
     "cors": "^2.8.6",
     "dotenv": "^18.0.10",
     "express": "^5.3.0",
+    "express-rate-limit": "^8.7.6",
+    "helmet": "^9.0.0",
+    "pdfkit": "^0.17.2",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "react-router-dom": "^7.18.7",
@@ -28,5 +38,6 @@
     "tailwindcss": "^4.0.0",
     "typescript": "^5.7.0",
     "vite": "^8.1.7"
-  }
+  },
+  "packageManager": "npm@12.0.2"
 }

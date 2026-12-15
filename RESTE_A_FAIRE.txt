@@ -1,0 +1,378 @@
+SAP — RESTE À FAIRE
+====================
+
+Projet : C:\Users\bruce\Desktop\SAP
+Gestionnaire de paquets : npm
+
+ÉTAT ACTUEL
+-----------
+
+Les fondations techniques sont prêtes :
+- npm et package-lock.json sont configurés ;
+- les tests automatisés passent ;
+- TypeScript passe sans erreur ;
+- le build Vite fonctionne ;
+- Express est structuré et connecté à l’architecture Supabase/Resend ;
+- le formulaire Contact est développé ;
+- le formulaire Estimate est développé ;
+- les dossiers et références EVT-... sont générés côté serveur ;
+- la validation, le rate limiting et l’anti-spam sont présents ;
+- les rôles et permissions du personnel peuvent être vérifiés côté serveur.
+
+Aucun commit ni push n’a été réalisé pour les derniers changements.
+
+
+PRIORITÉS IMMÉDIATES
+====================
+
+1. INSTALLER LES MIGRATIONS SUPABASE
+------------------------------------
+
+Sur un nouveau projet Supabase, exécuter dans cet ordre :
+
+1. supabase/migrations/202612140001_initial_schema.sql
+2. supabase/migrations/202612150001_enquiry_details.sql
+3. supabase/tests/verify_schema.sql
+
+Si la migration initiale a déjà été installée, ne pas la rejouer.
+Exécuter uniquement :
+
+supabase/migrations/202612150001_enquiry_details.sql
+
+Vérifier ensuite :
+- les 20 tables ;
+- la RLS sur les tables ;
+- les relations et contraintes ;
+- les politiques ;
+- les nouveaux champs Contact et Estimate ;
+- le bucket privé event-documents ;
+- l’absence de stockage réservé aux devis.
+
+
+2. CONFIGURER LE FICHIER .ENV
+-----------------------------
+
+Créer :
+
+C:\Users\bruce\Desktop\SAP\.env
+
+Utiliser .env.example comme modèle et remplir :
+
+VITE_API_URL=http://localhost:3000
+VITE_CONTACT_EMAIL=
+
+PORT=3000
+FRONTEND_URL=http://localhost:8443
+
+SUPABASE_URL=
+SUPABASE_SERVICE_ROLE_KEY=
+
+RESEND_API_KEY=
+RESEND_FROM_EMAIL=
+CONTACT_EMAIL=
+
+Ne jamais envoyer les clés dans Discord.
+Ne jamais ajouter le fichier .env dans GitHub.
+
+
+3. TESTER CONTACT ET ESTIMATE AVEC LES VRAIS SERVICES
+-----------------------------------------------------
+
+Démarrer le backend :
+
+npm run dev:api
+
+Démarrer le frontend :
+
+npm run dev
+
+Tester ensuite :
+- une demande Contact ;
+- une demande Estimate ;
+- la création du dossier dans public.events ;
+- la génération de la référence EVT-... ;
+- l’association des prestations dans event_services ;
+- l’envoi de la notification à l’équipe ;
+- l’envoi de la confirmation au client ;
+- l’enregistrement d’une tâche automation_jobs si Resend échoue.
+
+Contact et Estimate sont testés automatiquement, mais ils ne sont pas encore validés avec les véritables comptes Supabase et Resend.
+
+
+SUITE DU DÉVELOPPEMENT
+======================
+
+4. CONNECTER LES PRESTATIONS ET BUDGETS À SUPABASE
+--------------------------------------------------
+
+Les prestations sont encore écrites directement dans :
+
+src/components/blockMain/Services.tsx
+
+Il faut :
+- charger les prestations actives depuis Supabase ;
+- afficher leur budget indicatif ;
+- gérer le chargement, les erreurs et une liste vide ;
+- alimenter Contact et Estimate depuis la base ;
+- permettre à l’Admin de modifier les prestations et budgets ;
+- conserver un snapshot de la prestation et du budget dans chaque dossier.
+
+
+5. CRÉER L’AUTHENTIFICATION ADMIN
+---------------------------------
+
+Il faut développer :
+- la page de connexion ;
+- la déconnexion ;
+- la restauration de session ;
+- la protection de /admin ;
+- le refus des profils inactifs ;
+- la distinction Admin/Super Admin ;
+- l’affichage selon les permissions ;
+- la protection des futures routes administratives côté serveur.
+
+
+6. CRÉER LE PREMIER SUPER ADMIN
+-------------------------------
+
+Après l’installation et la vérification de Supabase :
+- créer l’utilisateur dans Supabase Auth ;
+- récupérer son UUID ;
+- activer son profil ;
+- attribuer le rôle super_admin ;
+- vérifier ses accès ;
+- vérifier qu’un simple Admin ne peut pas gérer les comptes.
+
+
+7. CONSTRUIRE LE TABLEAU DE BORD ADMIN
+-------------------------------------
+
+La route /admin est encore provisoire.
+
+Il faut ajouter :
+- les demandes reçues ;
+- les dossiers d’événements ;
+- l’attribution des responsables ;
+- les prestations et budgets ;
+- les statuts ;
+- l’historique ;
+- les devis ;
+- les e-mails et pièces jointes ;
+- les documents ;
+- le Gantt ;
+- les avis ;
+- le Top commentaire ;
+- les erreurs et échecs d’envoi.
+
+
+8. DÉVELOPPER LES STATUTS MÉTIER
+--------------------------------
+
+Statuts prévus :
+- demande reçue ;
+- en préparation ;
+- devis envoyé ;
+- confirmé ;
+- en production ;
+- terminé.
+
+Il faut :
+- contrôler les transitions autorisées ;
+- enregistrer l’auteur et la date ;
+- afficher l’historique ;
+- déclencher les automatisations nécessaires.
+
+
+9. CONSTRUIRE LE SYSTÈME DE DEVIS
+---------------------------------
+
+Il faut développer :
+- la préparation du devis ;
+- la validation par l’Admin ;
+- la génération temporaire du PDF ;
+- l’envoi avec Resend ;
+- la suppression du fichier temporaire ;
+- la conservation de la référence, de la date, du destinataire et du statut ;
+- l’affichage des erreurs ;
+- la régénération et la nouvelle tentative d’envoi.
+
+Règle obligatoire :
+Ne jamais archiver le PDF, son contenu, son URL ou son chemin Storage.
+
+
+10. TRAITER LES RÉPONSES PAR E-MAIL
+----------------------------------
+
+Créer la route :
+
+POST /webhooks/resend
+
+Elle devra :
+- vérifier la signature Resend ;
+- reconnaître la référence EVT-... ;
+- rattacher le message au bon dossier ;
+- placer les messages inconnus dans a_rattacher ;
+- permettre un rattachement manuel ;
+- contrôler les pièces jointes ;
+- refuser les copies de devis ;
+- stocker uniquement les documents autorisés.
+
+
+11. CRÉER LE GANTT
+------------------
+
+Développer l’interface permettant de :
+- créer les tâches ;
+- définir les dates de début et de fin ;
+- choisir un responsable ;
+- modifier la progression ;
+- réordonner les tâches ;
+- filtrer par événement.
+
+La table existe déjà, mais elle n’est pas encore utilisée par React.
+
+
+12. CRÉER LES AVIS CLIENTS
+--------------------------
+
+Il faut développer :
+- la génération du jeton aléatoire ;
+- le stockage uniquement du hash ;
+- l’envoi du lien unique ;
+- le formulaire public sans compte ;
+- l’expiration du lien ;
+- l’utilisation unique ;
+- la note sur 5 ;
+- le commentaire et le prénom affiché ;
+- la modération ;
+- la publication ou le masquage ;
+- le Top commentaire unique ;
+- l’affichage sur la page d’accueil.
+
+
+13. CONSTRUIRE LES FONCTIONS SUPER ADMIN
+----------------------------------------
+
+Le Super Admin devra pouvoir :
+- créer les comptes Admin ;
+- activer ou désactiver les comptes ;
+- attribuer les permissions ;
+- gérer les langues ;
+- gérer les paramètres ;
+- gérer les modèles d’e-mails ;
+- voir tous les dossiers ;
+- consulter les journaux d’audit.
+
+
+14. CRÉER LE WORKER D’AUTOMATISATION
+------------------------------------
+
+Le worker devra traiter les lignes de automation_jobs :
+- confirmation de demande ;
+- notification Admin ;
+- échec et nouvelle tentative ;
+- rappel d’événement ;
+- invitation d’avis ;
+- mise à jour automatique de statut.
+
+
+QUALITÉ ET PRODUCTION
+=====================
+
+15. AJOUTER LA CI GITHUB
+------------------------
+
+Créer un workflow GitHub exécutant :
+
+npm ci
+npm run test
+npm run typecheck
+npm run build
+npm audit --omit=dev
+
+
+16. CORRIGER LES AVERTISSEMENTS VITE
+------------------------------------
+
+Le build fonctionne, mais il reste deux avertissements :
+- remplacer __dirname par import.meta.dirname ;
+- ajouter l’attribut JSON à l’import de .figma/make/site.json.
+
+Ces avertissements ne sont pas bloquants actuellement.
+
+
+17. FINALISER LE DÉPLOIEMENT
+----------------------------
+
+Frontend :
+- héberger le build Vite ;
+- configurer le fallback SPA pour /formulaire et /admin ;
+- définir VITE_API_URL en production.
+
+Backend :
+- déployer Express séparément ;
+- configurer les secrets sur l’hébergeur ;
+- utiliser HTTPS ;
+- configurer le CORS de production ;
+- surveiller la route /health.
+
+Resend :
+- vérifier le domaine ;
+- configurer l’adresse d’expédition ;
+- configurer l’adresse de réception ;
+- configurer le webhook entrant ;
+- configurer le secret du webhook.
+
+
+18. FINALISER LE SITE PUBLIC
+----------------------------
+
+À réaliser en dernier :
+- identité et contenus SAP définitifs ;
+- métadonnées et Open Graph ;
+- activation de l’indexation ;
+- page 404 ;
+- accessibilité complète ;
+- images optimisées ;
+- tests mobile et ordinateur ;
+- test du parcours métier complet.
+
+
+ORDRE RECOMMANDÉ
+================
+
+1. Installer les migrations Supabase.
+2. Configurer le fichier .env.
+3. Tester Contact et Estimate avec les vrais services.
+4. Connecter les prestations et budgets à Supabase.
+5. Créer l’authentification et le premier Super Admin.
+6. Construire le tableau de bord Admin.
+7. Développer les devis et les réponses e-mail.
+8. Développer le Gantt et les avis.
+9. Ajouter les automatisations, la CI et le déploiement.
+10. Finaliser le site public.
+
+
+COMMANDES NPM DU PROJET
+=======================
+
+Installation propre :
+npm ci
+
+Frontend :
+npm run dev
+
+Backend :
+npm run dev:api
+
+Tests :
+npm run test
+
+TypeScript :
+npm run typecheck
+
+Build :
+npm run build
+
+Vérification complète :
+npm run check
