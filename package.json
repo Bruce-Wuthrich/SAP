@@ -3,16 +3,11 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "packageManager": "pnpm@10.34.3",
   "scripts": {
     "dev": "vite",
-    "dev:api": "node server.js",
     "build": "vite build",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit",
-    "format": "oxfmt",
-    "format:check": "oxfmt --check src server.js vite.config.ts",
-    "check": "pnpm run typecheck && pnpm run build"
+    "format": "oxfmt"
   },
   "dependencies": {
     "cors": "^2.8.6",
