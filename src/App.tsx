@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { QuoteManager } from './components/admin/QuoteManager';
 import { Header } from './components/header/Header';
 import { Hero } from './components/blockMain/Hero';
 import { Approach } from './components/blockMain/Approach';
@@ -27,7 +28,7 @@ function HomePage() {
 }
 
 function AdminPage() {
-  return <main className="min-h-[60vh] px-6 py-20 md:px-12 lg:px-16"><h1 className="text-4xl">Admin</h1><p className="mt-4 text-muted">Espace d’administration à construire.</p></main>;
+  return <main className="min-h-[60vh]"><QuoteManager /></main>;
 }
 
 function Site() {
