@@ -1,0 +1,133 @@
+-- Vérification en lecture seule du schéma SAP.
+-- À exécuter après la migration initiale dans le SQL Editor Supabase.
+
+-- 1. Tables attendues et RLS.
+WITH expected(table_name) AS (
+    VALUES
+        ('profiles'), ('permissions'), ('profile_permissions'), ('services'),
+        ('events'), ('event_status_history'), ('event_services'),
+        ('event_collaborators'), ('email_messages'), ('email_attachments'),
+        ('quote_deliveries'), ('event_documents'), ('gantt_tasks'),
+        ('review_invitations'), ('reviews'), ('site_settings'), ('languages'),
+        ('email_templates'), ('automation_jobs'), ('audit_logs')
+), actual AS (
+    SELECT c.relname AS table_name, c.relrowsecurity AS rls_enabled
+    FROM pg_class c
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'public' AND c.relkind = 'r'
+)
+SELECT
+    e.table_name,
+    (a.table_name IS NOT NULL) AS table_exists,
+    COALESCE(a.rls_enabled, false) AS rls_enabled
+FROM expected e
+LEFT JOIN actual a USING (table_name)
+ORDER BY e.table_name;
+
+-- Résultat attendu : 20 lignes avec table_exists=true et rls_enabled=true.
+
+-- 2. Clés étrangères du modèle.
+SELECT
+    tc.table_name,
+    tc.constraint_name,
+    kcu.column_name,
+    ccu.table_name AS referenced_table,
+    ccu.column_name AS referenced_column
+FROM information_schema.table_constraints tc
+JOIN information_schema.key_column_usage kcu
+  ON kcu.constraint_name = tc.constraint_name
+ AND kcu.constraint_schema = tc.constraint_schema
+JOIN information_schema.constraint_column_usage ccu
+  ON ccu.constraint_name = tc.constraint_name
+ AND ccu.constraint_schema = tc.constraint_schema
+WHERE tc.constraint_schema = 'public'
+  AND tc.constraint_type = 'FOREIGN KEY'
+ORDER BY tc.table_name, tc.constraint_name;
+
+-- 3. Politiques RLS installées.
+SELECT schemaname, tablename, policyname, roles, cmd
+FROM pg_policies
+WHERE schemaname = 'public'
+ORDER BY tablename, policyname;
+
+-- 4. Fonctions SECURITY DEFINER et search_path.
+SELECT
+    p.proname AS function_name,
+    p.prosecdef AS security_definer,
+    p.proconfig AS function_config,
+    has_function_privilege('public', p.oid, 'EXECUTE') AS public_can_execute
+FROM pg_proc p
+JOIN pg_namespace n ON n.oid = p.pronamespace
+WHERE n.nspname = 'public' AND p.prosecdef = true
+ORDER BY p.proname;
+
+-- Résultat attendu : function_config contient search_path et public_can_execute=false.
+
+-- 5. La table des devis ne doit contenir aucun PDF, contenu, chemin ou montant.
+SELECT column_name, data_type
+FROM information_schema.columns
+WHERE table_schema = 'public'
+  AND table_name = 'quote_deliveries'
+ORDER BY ordinal_position;
+
+-- Colonnes attendues uniquement : id, event_id, reference, delivery_date,
+-- recipient_email, send_status.
+
+-- 6. Aucun bucket de devis ; bucket des documents privé.
+SELECT id, name, public, file_size_limit
+FROM storage.buckets
+ORDER BY id;
+
+-- Résultat attendu : event-documents public=false et aucun bucket de devis.
+
+-- 7. Un seul Top commentaire possible.
+SELECT indexname, indexdef
+FROM pg_indexes
+WHERE schemaname = 'public'
+  AND tablename = 'reviews'
+  AND indexname = 'reviews_single_top_idx';
+
+-- 8. Statuts métier.
+SELECT t.typname AS enum_name, e.enumlabel AS enum_value, e.enumsortorder
+FROM pg_type t
+JOIN pg_enum e ON e.enumtypid = t.oid
+JOIN pg_namespace n ON n.oid = t.typnamespace
+WHERE n.nspname = 'public'
+  AND t.typname IN (
+      'app_role', 'event_status', 'email_direction',
+      'email_message_status', 'quote_send_status', 'review_status',
+      'document_kind', 'automation_kind', 'job_status'
+  )
+ORDER BY t.typname, e.enumsortorder;
+
+-- 9. Données de base.
+SELECT code, label FROM public.permissions ORDER BY code;
+SELECT code, label, is_default, is_active FROM public.languages ORDER BY code;
+
+-- 10. Résumé numérique.
+SELECT
+    (SELECT count(*)
+     FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+     WHERE n.nspname = 'public' AND c.relkind = 'r'
+       AND c.relname IN (
+           'profiles', 'permissions', 'profile_permissions', 'services',
+           'events', 'event_status_history', 'event_services',
+           'event_collaborators', 'email_messages', 'email_attachments',
+           'quote_deliveries', 'event_documents', 'gantt_tasks',
+           'review_invitations', 'reviews', 'site_settings', 'languages',
+           'email_templates', 'automation_jobs', 'audit_logs'
+       )) AS expected_tables_present,
+    (SELECT count(*)
+     FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+     WHERE n.nspname = 'public' AND c.relkind = 'r'
+       AND c.relrowsecurity = true
+       AND c.relname IN (
+           'profiles', 'permissions', 'profile_permissions', 'services',
+           'events', 'event_status_history', 'event_services',
+           'event_collaborators', 'email_messages', 'email_attachments',
+           'quote_deliveries', 'event_documents', 'gantt_tasks',
+           'review_invitations', 'reviews', 'site_settings', 'languages',
+           'email_templates', 'automation_jobs', 'audit_logs'
+       )) AS expected_tables_with_rls;
+
+-- Résultat attendu : 20 et 20.
