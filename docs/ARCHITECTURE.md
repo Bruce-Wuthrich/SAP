@@ -59,7 +59,13 @@ Routes cibles :
 | POST | `/api/contact` | Public protégé | Créer une demande de contact et un dossier |
 | POST | `/api/estimates` | Public protégé | Créer une demande d’estimation et un dossier |
 | POST | `/api/reviews/:token` | Lien unique | Déposer un avis |
-| POST | `/api/admin/quotes/prepare` | Admin autorisé | Valider et prévisualiser les totaux sans enregistrer le contenu |
+| GET | `/api/admin/session` | Personnel actif | Restaurer le profil, le rôle et les permissions |
+| GET | `/api/admin/dashboard` | Personnel actif | Charger les modules autorisés du tableau de bord |
+| PATCH | `/api/admin/events/:eventId/assignment` | `events.assign` | Affecter un responsable |
+| PATCH | `/api/admin/events/:eventId/status` | `events.manage` | Changer le statut et alimenter l’historique |
+| POST | `/api/admin/gantt` | `gantt.manage` | Ajouter une tâche de planification |
+| PATCH | `/api/admin/reviews/:reviewId` | `reviews.manage` | Publier, masquer ou choisir le Top commentaire |
+| POST | `/api/admin/quotes/prepare` | `quotes.send` | Valider et prévisualiser les totaux sans enregistrer le contenu |
 | POST | `/api/admin/quotes/:eventId/send` | Admin autorisé | Générer, envoyer puis supprimer un devis temporaire |
 | POST | `/api/admin/quotes/:quoteId/retry` | Admin autorisé | Régénérer et renvoyer un devis en échec |
 | POST | `/api/admin/emails/:messageId/attach` | Admin autorisé | Rattacher manuellement un e-mail |

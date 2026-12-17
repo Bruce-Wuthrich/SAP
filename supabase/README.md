@@ -5,9 +5,10 @@
 ```text
 supabase/migrations/202612140001_initial_schema.sql
 supabase/migrations/202612150001_enquiry_details.sql
+supabase/migrations/202612160001_admin_security_hardening.sql
 ```
 
-La migration initiale crée les types, les 20 tables métier, les contraintes, les index, les triggers, les politiques RLS, les privilèges et le bucket privé `event-documents`. La migration suivante ajoute les champs propres aux demandes Contact et Estimate.
+La migration initiale crée les types, les 20 tables métier, les contraintes, les index, les triggers, les politiques RLS, les privilèges et le bucket privé `event-documents`. La deuxième ajoute les champs propres aux demandes Contact et Estimate. La troisième impose Express comme unique frontière d’écriture Admin et renforce les politiques et contraintes associées.
 
 ## Installation sur un projet vide
 
@@ -16,7 +17,8 @@ La migration initiale crée les types, les 20 tables métier, les contraintes, l
 3. Copier tout le contenu de la migration initiale.
 4. Exécuter une seule fois.
 5. Exécuter ensuite `202612150001_enquiry_details.sql`.
-6. Exécuter enfin `supabase/tests/verify_schema.sql`.
+6. Exécuter `202612160001_admin_security_hardening.sql`.
+7. Exécuter enfin `supabase/tests/verify_schema.sql`.
 
 Ne jamais placer `SUPABASE_SERVICE_ROLE_KEY` dans React, un fichier suivi par Git ou une capture publique.
 

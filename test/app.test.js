@@ -231,3 +231,227 @@ test("Admin can send and retry an approved quote through protected routes", asyn
   assert.equal(calls[0][2].id, "staff-1");
   assert.equal(calls[1][1], "quote-1");
 });
+
+test("Admin session and dashboard routes reject anonymous users and return scoped data", async () => {
+  const authorizations = [];
+  const app = createApp({
+    enquiryService: { async create() {} },
+    adminService: {
+      async dashboard(staff) {
+        return { events: [{ id: "event-1" }], staffId: staff.id };
+      },
+    },
+    authorizeStaff: async (token, permission) => {
+      authorizations.push([token, permission]);
+      if (!token) {
+        const error = new Error("Authentication required.");
+        error.statusCode = 401;
+        throw error;
+      }
+      return {
+        id: "staff-1",
+        role: "admin",
+        displayName: "Ada",
+        permissions: ["events.manage"],
+      };
+    },
+    allowedOrigins: [],
+    enableRateLimit: false,
+  });
+
+  await withServer(app, async (baseUrl) => {
+    assert.equal((await fetch(`${baseUrl}/api/admin/session`)).status, 401);
+    const headers = { authorization: "Bearer valid-token" };
+    const session = await fetch(`${baseUrl}/api/admin/session`, { headers });
+    assert.equal(session.status, 200);
+    assert.equal((await session.json()).displayName, "Ada");
+
+    const dashboard = await fetch(`${baseUrl}/api/admin/dashboard`, { headers });
+    assert.equal(dashboard.status, 200);
+    assert.equal((await dashboard.json()).staffId, "staff-1");
+  });
+
+  assert.deepEqual(authorizations, [
+    [null, null],
+    ["valid-token", null],
+    ["valid-token", null],
+  ]);
+});
+
+test("future Admin mutations are protected by their specific permissions", async () => {
+  const authorizations = [];
+  const calls = [];
+  const app = createApp({
+    enquiryService: { async create() {} },
+    adminService: {
+      async assignEvent(eventId, assignedAdminId, staff) {
+        calls.push(["assign", eventId, assignedAdminId, staff.id]);
+        return { id: eventId };
+      },
+      async updateEventStatus(eventId, status, staff) {
+        calls.push(["status", eventId, status, staff.id]);
+        return { id: eventId };
+      },
+      async createGanttTask(body, staff) {
+        calls.push(["gantt", body, staff.id]);
+        return { id: "task-1" };
+      },
+      async moderateReview(reviewId, body, staff) {
+        calls.push(["review", reviewId, body, staff.id]);
+        return { id: reviewId };
+      },
+    },
+    authorizeStaff: async (token, permission) => {
+      authorizations.push([token, permission]);
+      return { id: "staff-1", role: "admin", permissions: [permission] };
+    },
+    allowedOrigins: [],
+    enableRateLimit: false,
+  });
+
+  await withServer(app, async (baseUrl) => {
+    const headers = {
+      authorization: "Bearer valid-token",
+      "content-type": "application/json",
+    };
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/api/admin/events/event-1/assignment`, {
+          method: "PATCH",
+          headers,
+          body: JSON.stringify({ assignedAdminId: "staff-2" }),
+        })
+      ).status,
+      200,
+    );
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/api/admin/events/event-1/status`, {
+          method: "PATCH",
+          headers,
+          body: JSON.stringify({ status: "en_preparation" }),
+        })
+      ).status,
+      200,
+    );
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/api/admin/gantt`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ eventId: "event-1", title: "Montage" }),
+        })
+      ).status,
+      200,
+    );
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/api/admin/reviews/review-1`, {
+          method: "PATCH",
+          headers,
+          body: JSON.stringify({ status: "publie", isTop: true }),
+        })
+      ).status,
+      200,
+    );
+  });
+
+  assert.deepEqual(
+    authorizations.map((entry) => entry[1]),
+    ["events.assign", "events.manage", "gantt.manage", "reviews.manage"],
+  );
+  assert.equal(calls.length, 4);
+});
+
+test("authenticated dashboard refreshes do not consume the public form rate limit", async () => {
+  const app = createApp({
+    enquiryService: { async create() {} },
+    adminService: {
+      async dashboard() {
+        return { events: [] };
+      },
+    },
+    authorizeStaff: async () => ({
+      id: "staff-1",
+      role: "admin",
+      displayName: "Ada",
+      permissions: [],
+    }),
+    allowedOrigins: [],
+  });
+
+  await withServer(app, async (baseUrl) => {
+    const headers = { authorization: "Bearer valid-token" };
+    for (let index = 0; index < 12; index += 1) {
+      const response = await fetch(`${baseUrl}/api/admin/dashboard`, { headers });
+      assert.equal(response.status, 200);
+    }
+  });
+});
+
+test("Super Admin routes list, invite and update staff through protected endpoints", async () => {
+  const calls = [];
+  const app = createApp({
+    enquiryService: { async create() {} },
+    adminService: {
+      async listStaff(staff) {
+        calls.push(["list", staff.id]);
+        return { users: [], permissions: [] };
+      },
+      async createStaff(body, staff) {
+        calls.push(["create", body, staff.id]);
+        return { id: "staff-2", email: body.email };
+      },
+      async updateStaff(id, body, staff) {
+        calls.push(["update", id, body, staff.id]);
+        return { id, ...body };
+      },
+    },
+    authorizeStaff: async (token, permission) => {
+      assert.equal(permission, null);
+      if (!token) {
+        const error = new Error("Authentication required.");
+        error.statusCode = 401;
+        throw error;
+      }
+      return { id: "root-1", role: "super_admin", permissions: [] };
+    },
+    allowedOrigins: [],
+    enableRateLimit: false,
+  });
+
+  await withServer(app, async (baseUrl) => {
+    assert.equal((await fetch(`${baseUrl}/api/super-admin/users`)).status, 401);
+    const headers = {
+      authorization: "Bearer valid-token",
+      "content-type": "application/json",
+    };
+    assert.equal((await fetch(`${baseUrl}/api/super-admin/users`, { headers })).status, 200);
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/api/super-admin/users`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ email: "admin@example.com" }),
+        })
+      ).status,
+      200,
+    );
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/api/super-admin/users/staff-2`, {
+          method: "PATCH",
+          headers,
+          body: JSON.stringify({ isActive: false }),
+        })
+      ).status,
+      200,
+    );
+  });
+
+  assert.deepEqual(
+    calls.map((entry) => entry[0]),
+    ["list", "create", "update"],
+  );
+  assert.equal(calls[2][1], "staff-2");
+});

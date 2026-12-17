@@ -41,7 +41,7 @@ export function createQuoteService({
   }
 
   async function ensureAccess(eventId, staff) {
-    if (staff?.role === "super_admin") return;
+    if (staff?.role === "super_admin" || staff?.permissions?.includes("events.view_all")) return;
     const allowed = await repository.canStaffAccessEvent(eventId, staff?.id);
     if (!allowed) throw new QuoteServiceError(403, "You cannot access this event.");
   }

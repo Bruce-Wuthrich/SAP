@@ -17,7 +17,7 @@ export async function authorizeStaff(client, token, requiredPermission) {
 
   const { data: profile, error: profileError } = await client
     .from("profiles")
-    .select("role, is_active")
+    .select("role, display_name, is_active")
     .eq("id", userData.user.id)
     .single();
   if (profileError) throw profileError;
@@ -25,18 +25,30 @@ export async function authorizeStaff(client, token, requiredPermission) {
     throw new StaffAuthorizationError(403, "Staff account is inactive.");
   }
 
-  if (profile.role !== "super_admin" && requiredPermission) {
-    const { data: permission, error: permissionError } = await client
-      .from("profile_permissions")
-      .select("permission_code")
-      .eq("profile_id", userData.user.id)
-      .eq("permission_code", requiredPermission)
-      .maybeSingle();
-    if (permissionError) throw permissionError;
-    if (!permission) {
-      throw new StaffAuthorizationError(403, "Permission denied.");
-    }
+  if (profile.role === "super_admin") {
+    return {
+      id: userData.user.id,
+      role: profile.role,
+      displayName: profile.display_name,
+      permissions: [],
+    };
   }
 
-  return { id: userData.user.id, role: profile.role };
+  const { data: permissionRows, error: permissionsError } = await client
+    .from("profile_permissions")
+    .select("permission_code")
+    .eq("profile_id", userData.user.id);
+  if (permissionsError) throw permissionsError;
+  const permissions = (permissionRows ?? []).map((row) => row.permission_code);
+
+  if (requiredPermission && !permissions.includes(requiredPermission)) {
+    throw new StaffAuthorizationError(403, "Permission denied.");
+  }
+
+  return {
+    id: userData.user.id,
+    role: profile.role,
+    displayName: profile.display_name,
+    permissions,
+  };
 }

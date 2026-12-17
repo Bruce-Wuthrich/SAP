@@ -10,7 +10,7 @@ function corsOptions(allowedOrigins) {
       if (!origin || allowedOrigins.includes(origin)) return callback(null, true);
       return callback(new Error("Origin not allowed"));
     },
-    methods: ["GET", "POST"],
+    methods: ["GET", "POST", "PATCH", "DELETE"],
     allowedHeaders: ["Content-Type", "Authorization"],
   };
 }
@@ -55,9 +55,22 @@ function adminQuoteHandler(action, quoteService, authorizeStaff) {
   };
 }
 
+function adminHandler(requiredPermission, action, authorizeStaff) {
+  return async (request, response, next) => {
+    try {
+      const staff = await authorizeStaff(bearerToken(request), requiredPermission);
+      const result = await action(request, staff);
+      return response.status(200).json(result);
+    } catch (error) {
+      return next(error);
+    }
+  };
+}
+
 export function createApp({
   enquiryService,
   quoteService,
+  adminService,
   authorizeStaff,
   allowedOrigins = [],
   enableRateLimit = true,
@@ -68,9 +81,9 @@ export function createApp({
   app.use(cors(corsOptions(allowedOrigins)));
   app.use(express.json({ limit: "32kb" }));
 
+  const publicApiMiddleware = [];
   if (enableRateLimit) {
-    app.use(
-      "/api",
+    publicApiMiddleware.push(
       rateLimit({
         windowMs: 15 * 60 * 1000,
         limit: 10,
@@ -82,8 +95,77 @@ export function createApp({
   }
 
   app.get("/health", (_request, response) => response.json({ status: "ok" }));
-  app.post("/api/contact", enquiryHandler(validateContact, enquiryService));
-  app.post("/api/estimates", enquiryHandler(validateEstimate, enquiryService));
+  app.post("/api/contact", ...publicApiMiddleware, enquiryHandler(validateContact, enquiryService));
+  app.post(
+    "/api/estimates",
+    ...publicApiMiddleware,
+    enquiryHandler(validateEstimate, enquiryService),
+  );
+  if (adminService && authorizeStaff) {
+    app.get(
+      "/api/admin/session",
+      adminHandler(null, (_request, staff) => staff, authorizeStaff),
+    );
+    app.get(
+      "/api/admin/dashboard",
+      adminHandler(null, (_request, staff) => adminService.dashboard(staff), authorizeStaff),
+    );
+    app.patch(
+      "/api/admin/events/:eventId/assignment",
+      adminHandler(
+        "events.assign",
+        (request, staff) =>
+          adminService.assignEvent(request.params.eventId, request.body.assignedAdminId, staff),
+        authorizeStaff,
+      ),
+    );
+    app.patch(
+      "/api/admin/events/:eventId/status",
+      adminHandler(
+        "events.manage",
+        (request, staff) =>
+          adminService.updateEventStatus(request.params.eventId, request.body.status, staff),
+        authorizeStaff,
+      ),
+    );
+    app.post(
+      "/api/admin/gantt",
+      adminHandler(
+        "gantt.manage",
+        (request, staff) => adminService.createGanttTask(request.body, staff),
+        authorizeStaff,
+      ),
+    );
+    app.patch(
+      "/api/admin/reviews/:reviewId",
+      adminHandler(
+        "reviews.manage",
+        (request, staff) =>
+          adminService.moderateReview(request.params.reviewId, request.body, staff),
+        authorizeStaff,
+      ),
+    );
+    app.get(
+      "/api/super-admin/users",
+      adminHandler(null, (_request, staff) => adminService.listStaff(staff), authorizeStaff),
+    );
+    app.post(
+      "/api/super-admin/users",
+      adminHandler(
+        null,
+        (request, staff) => adminService.createStaff(request.body, staff),
+        authorizeStaff,
+      ),
+    );
+    app.patch(
+      "/api/super-admin/users/:staffId",
+      adminHandler(
+        null,
+        (request, staff) => adminService.updateStaff(request.params.staffId, request.body, staff),
+        authorizeStaff,
+      ),
+    );
+  }
   if (quoteService && authorizeStaff) {
     app.post(
       "/api/admin/quotes/prepare",

@@ -131,3 +131,31 @@ SELECT
        )) AS expected_tables_with_rls;
 
 -- Résultat attendu : 20 et 20.
+
+-- 11. Durcissement Admin : le navigateur authentifié ne doit pas écrire
+-- directement dans les tables métier privilégiées.
+SELECT
+    has_table_privilege('authenticated', 'public.events', 'UPDATE') AS events_direct_update_forbidden,
+    has_table_privilege('authenticated', 'public.quote_deliveries', 'INSERT') AS quote_direct_insert_forbidden,
+    has_table_privilege('authenticated', 'public.reviews', 'UPDATE') AS review_direct_update_forbidden,
+    has_table_privilege('authenticated', 'public.gantt_tasks', 'INSERT') AS gantt_direct_insert_forbidden;
+-- Résultat attendu : false, false, false, false.
+
+SELECT policyname, cmd
+FROM pg_policies
+WHERE schemaname = 'public'
+  AND tablename = 'event_services'
+ORDER BY policyname;
+-- Résultat attendu : politiques SELECT, INSERT, UPDATE et DELETE séparées.
+
+SELECT tgname
+FROM pg_trigger
+WHERE tgrelid = 'public.email_attachments'::regclass
+  AND tgname = 'email_attachments_event_consistency'
+  AND NOT tgisinternal;
+-- Résultat attendu : une ligne.
+
+SELECT
+    has_column_privilege('anon', 'public.site_settings', 'key', 'SELECT') AS public_key_visible,
+    has_column_privilege('anon', 'public.site_settings', 'updated_by', 'SELECT') AS actor_hidden;
+-- Résultat attendu : true, false.

@@ -211,3 +211,213 @@ test("quote repository loads metadata and limits Admin access to assigned events
     ],
   ]);
 });
+
+test("admin repository returns scoped dashboard modules and supports protected mutations", async () => {
+  const operations = [];
+  const rows = {
+    event_collaborators: [{ event_id: "event-2" }],
+    events: [{ id: "event-1", status: "demande_recue" }],
+    profiles: [{ id: "staff-1", display_name: "Ada", role: "admin", is_active: true }],
+    services: [{ id: "service-1", name: "Production", base_budget_cents: 50000 }],
+    event_status_history: [],
+    quote_deliveries: [],
+    email_messages: [],
+    email_attachments: [],
+    event_documents: [],
+    gantt_tasks: [],
+    reviews: [{ id: "review-1", event_id: "event-1", status: "en_attente" }],
+    automation_jobs: [{ id: "job-1", event_id: "event-1", status: "echec" }],
+  };
+  const client = {
+    from(table) {
+      const query = {
+        select(columns) {
+          operations.push([table, "select", columns]);
+          return query;
+        },
+        eq(column, value) {
+          operations.push([table, "eq", column, value]);
+          return query;
+        },
+        in(column, values) {
+          operations.push([table, "in", column, values]);
+          return query;
+        },
+        or(filter) {
+          operations.push([table, "or", filter]);
+          return query;
+        },
+        order(column) {
+          operations.push([table, "order", column]);
+          return query;
+        },
+        update(payload) {
+          operations.push([table, "update", payload]);
+          return query;
+        },
+        insert(payload) {
+          operations.push([table, "insert", payload]);
+          return query;
+        },
+        single: async () => ({ data: { id: "created-1" }, error: null }),
+        maybeSingle: async () => ({
+          data: table === "reviews" ? { event_id: "event-1" } : { id: "event-1" },
+          error: null,
+        }),
+        then(resolve) {
+          return Promise.resolve({ data: rows[table] ?? [], error: null }).then(resolve);
+        },
+      };
+      return query;
+    },
+  };
+  const repository = createSupabaseRepository(client);
+  const dashboard = await repository.getAdminDashboard({
+    id: "staff-1",
+    role: "admin",
+    permissions: ["events.manage"],
+  });
+  await repository.assignEvent("event-1", "staff-2");
+  await repository.updateEventStatus("event-1", "en_preparation");
+  await repository.createGanttTask({ event_id: "event-1", title: "Montage" });
+  assert.deepEqual(await repository.getReviewEvent("review-1"), { event_id: "event-1" });
+  await repository.moderateReview("review-1", { status: "publie", is_top: true }, "staff-1");
+
+  assert.equal(dashboard.events.length, 1);
+  assert.equal(dashboard.profiles.length, 1);
+  assert.equal(dashboard.reviews.length, 1);
+  assert.equal(dashboard.jobs[0].status, "echec");
+  assert.equal(
+    operations.some(([table, action]) => table === "events" && action === "or"),
+    true,
+  );
+  assert.equal(
+    operations.some(([table, action]) => table === "gantt_tasks" && action === "insert"),
+    true,
+  );
+});
+
+test("Super Admin repository lists, invites and updates staff accounts", async () => {
+  const operations = [];
+  const rows = {
+    permissions: [
+      { code: "events.manage", label: "Gérer les dossiers", description: "Modifier les dossiers" },
+    ],
+    profiles: [
+      {
+        id: "root-1",
+        role: "super_admin",
+        display_name: "Root",
+        is_active: true,
+        created_at: "2027-01-01",
+        updated_at: "2027-01-01",
+      },
+    ],
+    profile_permissions: [],
+  };
+  const client = {
+    auth: {
+      admin: {
+        async listUsers() {
+          operations.push(["auth", "list"]);
+          return {
+            data: {
+              users: [
+                {
+                  id: "root-1",
+                  email: "root@example.com",
+                  last_sign_in_at: "2027-01-02",
+                },
+              ],
+            },
+            error: null,
+          };
+        },
+        async inviteUserByEmail(email, options) {
+          operations.push(["auth", "invite", email, options]);
+          return { data: { user: { id: "staff-2", email } }, error: null };
+        },
+      },
+    },
+    from(table) {
+      const query = {
+        select(columns, options) {
+          operations.push([table, "select", columns, options]);
+          query.options = options;
+          return query;
+        },
+        order(column) {
+          operations.push([table, "order", column]);
+          return query;
+        },
+        eq(column, value) {
+          operations.push([table, "eq", column, value]);
+          return query;
+        },
+        upsert(payload) {
+          operations.push([table, "upsert", payload]);
+          query.result = { data: payload, error: null };
+          return query;
+        },
+        delete() {
+          operations.push([table, "delete"]);
+          query.result = { data: null, error: null };
+          return query;
+        },
+        insert(payload) {
+          operations.push([table, "insert", payload]);
+          query.result = { data: payload, error: null };
+          return query;
+        },
+        async maybeSingle() {
+          return { data: rows.profiles[0], error: null };
+        },
+        async single() {
+          return query.result ?? { data: rows.profiles[0], error: null };
+        },
+        then(resolve) {
+          if (query.options?.head)
+            return Promise.resolve({ data: null, error: null, count: 1 }).then(resolve);
+          return Promise.resolve(query.result ?? { data: rows[table] ?? [], error: null }).then(
+            resolve,
+          );
+        },
+      };
+      return query;
+    },
+  };
+  const repository = createSupabaseRepository(client);
+
+  const management = await repository.getStaffManagement();
+  const invited = await repository.inviteStaff(
+    {
+      email: "admin@example.com",
+      displayName: "Admin",
+      role: "admin",
+      isActive: true,
+      permissions: ["events.manage"],
+    },
+    "root-1",
+  );
+  await repository.updateStaff(
+    "staff-2",
+    {
+      displayName: "Admin Deux",
+      role: "admin",
+      isActive: false,
+      permissions: [],
+    },
+    "root-1",
+  );
+
+  assert.equal(management.users[0].email, "root@example.com");
+  assert.equal(management.permissions[0].code, "events.manage");
+  assert.equal(invited.id, "staff-2");
+  assert.deepEqual(await repository.getPermissionCodes(), ["events.manage"]);
+  assert.equal((await repository.getStaffProfile("staff-2")).id, "root-1");
+  assert.equal(await repository.countActiveSuperAdmins(), 1);
+  assert.equal(
+    operations.some(([table, action]) => table === "audit_logs" && action === "insert"),
+    true,
+  );
+});

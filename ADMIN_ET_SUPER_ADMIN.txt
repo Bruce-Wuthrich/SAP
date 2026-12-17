@@ -1,0 +1,246 @@
+ADMIN ET SUPER ADMIN — PROJET SAP
+==================================
+
+Ce document explique simplement la différence entre un compte Admin et un compte Super Admin, ainsi que leur création dans Supabase.
+
+
+1. IDENTIFIANT ET MOT DE PASSE
+-----------------------------
+
+Supabase utilise une adresse e-mail comme identifiant.
+
+Exemple de compte de test :
+
+Identifiant : admin-test@sap.local
+Mot de passe : à créer directement dans Supabase
+
+Le mot de passe ne doit jamais être envoyé sur Discord, enregistré dans GitHub, ajouté au code ou placé dans un fichier suivi par Git.
+
+S’il est perdu, il faut utiliser la fonction de réinitialisation de mot de passe de Supabase.
+
+
+2. DIFFÉRENCE ENTRE ADMIN ET SUPER ADMIN
+-----------------------------------------
+
+ADMIN
+
+Un Admin possède uniquement les permissions qui lui sont attribuées.
+
+Exemples de permissions :
+
+- voir les dossiers accessibles ;
+- voir tous les dossiers si la permission correspondante est accordée ;
+- affecter un responsable ;
+- modifier les dossiers et les statuts ;
+- gérer les prestations ;
+- préparer et envoyer les devis ;
+- rattacher les e-mails ;
+- gérer les documents ;
+- gérer le Gantt ;
+- gérer les avis et le Top commentaire.
+
+Un Admin ne doit pas pouvoir créer ou gérer les comptes du personnel.
+
+
+SUPER ADMIN
+
+Un Super Admin dispose d’un accès complet au tableau de bord.
+
+Il peut notamment :
+
+- accéder à tous les dossiers ;
+- utiliser tous les modules administratifs ;
+- créer les comptes du personnel ;
+- activer ou désactiver un compte ;
+- choisir le rôle Admin ou Super Admin ;
+- attribuer les permissions ;
+- gérer les paramètres réservés aux responsables.
+
+Le rôle Super Admin doit être réservé aux responsables de confiance.
+
+
+3. CRÉER UN UTILISATEUR DANS SUPABASE
+--------------------------------------
+
+Dans le Dashboard Supabase :
+
+1. Ouvrir le projet SAP.
+2. Aller dans Authentication → Users.
+3. Cliquer sur Add user → Create new user.
+4. Renseigner une adresse e-mail.
+5. Générer un mot de passe fort et unique.
+6. Activer Auto Confirm User pour un compte créé manuellement.
+7. Conserver le mot de passe dans un gestionnaire de mots de passe.
+8. Cliquer sur Create user.
+
+Le système crée normalement un profil Admin inactif. Il faut ensuite l’activer avec le SQL Editor.
+
+
+4. ACTIVER UN COMPTE ADMIN
+--------------------------
+
+Dans Supabase, ouvrir SQL Editor → New query.
+
+Remplacer l’adresse e-mail du script si nécessaire, puis exécuter :
+
+DO $$
+DECLARE
+    admin_id uuid;
+BEGIN
+    SELECT id
+    INTO admin_id
+    FROM auth.users
+    WHERE lower(email) = lower('admin-test@sap.local');
+
+    IF admin_id IS NULL THEN
+        RAISE EXCEPTION 'Le compte admin-test@sap.local est introuvable.';
+    END IF;
+
+    INSERT INTO public.profiles (
+        id,
+        role,
+        display_name,
+        is_active
+    )
+    VALUES (
+        admin_id,
+        'admin',
+        'Admin Test',
+        true
+    )
+    ON CONFLICT (id) DO UPDATE
+    SET
+        role = 'admin',
+        display_name = 'Admin Test',
+        is_active = true;
+
+    INSERT INTO public.profile_permissions (
+        profile_id,
+        permission_code,
+        granted_by
+    )
+    SELECT
+        admin_id,
+        permissions.code,
+        NULL
+    FROM public.permissions
+    ON CONFLICT (profile_id, permission_code) DO NOTHING;
+END;
+$$;
+
+Ce script :
+
+- retrouve l’utilisateur avec son adresse e-mail ;
+- crée ou met à jour son profil ;
+- lui donne le rôle Admin ;
+- active son compte ;
+- lui attribue toutes les permissions métier existantes.
+
+
+5. CRÉER OU PROMOUVOIR UN SUPER ADMIN
+-------------------------------------
+
+Pour transformer le compte en Super Admin, exécuter :
+
+DO $$
+DECLARE
+    target_user_id uuid;
+BEGIN
+    SELECT id
+    INTO target_user_id
+    FROM auth.users
+    WHERE lower(email) = lower('admin-test@sap.local');
+
+    IF target_user_id IS NULL THEN
+        RAISE EXCEPTION 'Le compte admin-test@sap.local est introuvable.';
+    END IF;
+
+    UPDATE public.profiles
+    SET
+        role = 'super_admin',
+        display_name = 'Super Admin Test',
+        is_active = true
+    WHERE id = target_user_id;
+END;
+$$;
+
+Le mot de passe reste le même.
+
+Il n’est pas nécessaire d’ajouter manuellement toutes les permissions à un Super Admin : son rôle lui donne automatiquement l’accès complet.
+
+
+6. VÉRIFIER LE COMPTE
+---------------------
+
+Exécuter cette requête dans le SQL Editor :
+
+SELECT
+    auth.users.email,
+    public.profiles.display_name,
+    public.profiles.role,
+    public.profiles.is_active
+FROM auth.users
+JOIN public.profiles
+    ON public.profiles.id = auth.users.id
+WHERE lower(auth.users.email) = lower('admin-test@sap.local');
+
+Pour un Admin, le résultat attendu est :
+
+email        : admin-test@sap.local
+display_name : Admin Test
+role         : admin
+is_active    : true
+
+Pour un Super Admin, le résultat attendu est :
+
+email        : admin-test@sap.local
+display_name : Super Admin Test
+role         : super_admin
+is_active    : true
+
+
+7. CONNEXION AU TABLEAU DE BORD
+-------------------------------
+
+Adresse locale :
+
+http://localhost:8443/admin
+
+Connexion :
+
+- utiliser l’adresse e-mail enregistrée dans Supabase ;
+- utiliser le mot de passe créé dans Authentication ;
+- Express vérifie ensuite le JWT Supabase, le profil, son activation, son rôle et ses permissions.
+
+Un compte Auth valide mais inactif doit être refusé.
+
+
+8. RÈGLES DE SÉCURITÉ
+---------------------
+
+- Ne jamais publier un mot de passe Admin ou Super Admin sur Discord.
+- Ne jamais enregistrer un mot de passe dans GitHub ou Trello.
+- Ne jamais mettre la clé service_role dans React.
+- Ne jamais mettre la vraie clé Resend dans GitHub.
+- Utiliser un mot de passe unique et fort pour chaque compte.
+- Désactiver immédiatement le profil d’une personne qui ne doit plus avoir accès.
+- Donner le rôle Super Admin uniquement aux responsables de confiance.
+- Utiliser un compte Admin normal pour les opérations quotidiennes.
+- Toutes les opérations privilégiées doivent passer par Express.
+
+
+9. RÉSUMÉ SIMPLE
+----------------
+
+Admin :
+
+- accès limité par ses permissions ;
+- gestion quotidienne des événements ;
+- pas de gestion des comptes du personnel.
+
+Super Admin :
+
+- accès complet ;
+- gestion des Admins ;
+- activation des comptes ;
+- attribution des rôles et permissions.

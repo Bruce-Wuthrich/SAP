@@ -18,8 +18,7 @@ type DeliveryResult = {
 const apiUrl = import.meta.env.VITE_API_URL || "http://localhost:3000";
 const money = new Intl.NumberFormat("fr-BE", { style: "currency", currency: "EUR" });
 
-export function QuoteManager() {
-  const [token, setToken] = useState("");
+export function QuoteManager({ token }: { token: string }) {
   const [eventId, setEventId] = useState("");
   const [recipientEmail, setRecipientEmail] = useState("");
   const [subject, setSubject] = useState("Votre devis SAP Studio");
@@ -158,17 +157,6 @@ export function QuoteManager() {
         </p>
 
         <form className="mt-10 grid gap-6 md:grid-cols-2" onSubmit={prepare}>
-          <label className="md:col-span-2">
-            Jeton Admin Supabase
-            <input
-              className="contact-field"
-              type="password"
-              autoComplete="off"
-              value={token}
-              onChange={(event) => setToken(event.target.value)}
-              required
-            />
-          </label>
           <label>
             Identifiant UUID du dossier
             <input

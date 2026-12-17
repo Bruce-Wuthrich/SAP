@@ -62,6 +62,32 @@ test("quote preparation validates event access and returns only a transient prev
   assert.equal(preview.event.reference, "EVT-ABC123");
 });
 
+test("Admin with events.view_all can prepare a quote without direct assignment", async () => {
+  let directAccessChecks = 0;
+  const service = createQuoteService({
+    repository: {
+      async canStaffAccessEvent() {
+        directAccessChecks += 1;
+        return false;
+      },
+      async getEventForQuote() {
+        return { id: draft.eventId, reference: "EVT-ABC123" };
+      },
+    },
+    quoteMailer: {},
+    pdfGenerator: {},
+  });
+
+  const preview = await service.prepare(draft, {
+    id: "staff-1",
+    role: "admin",
+    permissions: ["quotes.send", "events.view_all"],
+  });
+
+  assert.equal(preview.event.reference, "EVT-ABC123");
+  assert.equal(directAccessChecks, 0);
+});
+
 test("approved quote is generated temporarily, sent and only delivery metadata is stored", async () => {
   const writes = [];
   const generator = await temporaryGenerator();
