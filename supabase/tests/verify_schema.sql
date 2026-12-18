@@ -171,9 +171,11 @@ SELECT
         AS quote_failure_workflow_exists,
     to_regprocedure('public.mark_quote_sent(uuid,timestamptz,uuid,uuid)') IS NOT NULL
         AS quote_workflow_exists,
+    to_regprocedure('public.mark_quote_sent(uuid,timestamptz,uuid)') IS NULL
+        AS legacy_quote_workflow_removed,
     to_regprocedure('public.reorder_gantt_tasks(uuid,uuid[])') IS NOT NULL
         AS gantt_reorder_exists;
--- Résultat attendu : true, true, true, true, true.
+-- Résultat attendu : true, true, true, true, true, true.
 
 SELECT tgname
 FROM pg_trigger

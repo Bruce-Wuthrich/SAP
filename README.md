@@ -148,6 +148,7 @@ supabase/migrations/202612140001_initial_schema.sql
 supabase/migrations/202612150001_enquiry_details.sql
 supabase/migrations/202612160001_admin_security_hardening.sql
 supabase/migrations/202612170001_event_workflow_gantt.sql
+supabase/migrations/202612180001_quote_retry_lease.sql
 ```
 
 Exécuter ensuite le script de vérification :

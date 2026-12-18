@@ -6,9 +6,17 @@ const migrationUrl = new URL(
   "../supabase/migrations/202612170001_event_workflow_gantt.sql",
   import.meta.url,
 );
+const leaseMigrationUrl = new URL(
+  "../supabase/migrations/202612180001_quote_retry_lease.sql",
+  import.meta.url,
+);
 
 async function migrationSql() {
   return readFile(migrationUrl, "utf8");
+}
+
+async function leaseMigrationSql() {
+  return readFile(leaseMigrationUrl, "utf8");
 }
 
 test("workflow migration globally guards linear event status changes", async () => {
@@ -26,10 +34,14 @@ test("quote delivery RPC attributes the actor and advances the event atomically"
   assert.match(sql, /GRANT EXECUTE ON FUNCTION public\.mark_quote_sent[^;]+TO service_role/s);
 });
 
-test("quote retry claims use an expiring database lease", async () => {
-  const sql = await migrationSql();
+test("quote retry claims use an additive expiring database lease migration", async () => {
+  const originalSql = await migrationSql();
+  const sql = await leaseMigrationSql();
+  assert.doesNotMatch(originalSql, /retry_claimed_at/);
   assert.match(sql, /ADD COLUMN IF NOT EXISTS retry_claimed_at timestamptz/);
   assert.match(sql, /ADD COLUMN IF NOT EXISTS retry_claim_token uuid/);
+  assert.match(sql, /REVOKE ALL ON FUNCTION public\.mark_quote_sent\(uuid, timestamptz, uuid\)/);
+  assert.match(sql, /DROP FUNCTION IF EXISTS public\.mark_quote_sent\(uuid, timestamptz, uuid\)/);
   assert.match(sql, /CREATE OR REPLACE FUNCTION public\.claim_quote_retry\(/);
   assert.match(sql, /retry_claimed_at <= claimed_at - interval '15 minutes'/);
   assert.match(sql, /CREATE OR REPLACE FUNCTION public\.mark_quote_failed\(/);
