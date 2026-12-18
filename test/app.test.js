@@ -363,6 +363,56 @@ test("future Admin mutations are protected by their specific permissions", async
   assert.equal(calls.length, 4);
 });
 
+test("Gantt update and reorder routes require gantt.manage", async () => {
+  const calls = [];
+  const permissions = [];
+  const app = createApp({
+    enquiryService: { async create() {} },
+    adminService: {
+      async updateGanttTask(taskId, body, staff) {
+        calls.push(["update", taskId, body, staff.id]);
+        return { id: taskId, ...body };
+      },
+      async reorderGanttTasks(eventId, taskIds, staff) {
+        calls.push(["reorder", eventId, taskIds, staff.id]);
+        return taskIds;
+      },
+    },
+    authorizeStaff: async (_token, permission) => {
+      permissions.push(permission);
+      return { id: "staff-1", role: "admin", permissions: [permission] };
+    },
+    allowedOrigins: [],
+    enableRateLimit: false,
+  });
+
+  await withServer(app, async (baseUrl) => {
+    const headers = {
+      authorization: "Bearer valid-token",
+      "content-type": "application/json",
+    };
+    const updated = await fetch(`${baseUrl}/api/admin/gantt/task-1`, {
+      method: "PATCH",
+      headers,
+      body: JSON.stringify({ progress: 75, responsibleId: "staff-2" }),
+    });
+    assert.equal(updated.status, 200);
+
+    const reordered = await fetch(`${baseUrl}/api/admin/gantt/reorder`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ eventId: "event-1", taskIds: ["task-2", "task-1"] }),
+    });
+    assert.equal(reordered.status, 200);
+  });
+
+  assert.deepEqual(permissions, ["gantt.manage", "gantt.manage"]);
+  assert.deepEqual(calls, [
+    ["update", "task-1", { progress: 75, responsibleId: "staff-2" }, "staff-1"],
+    ["reorder", "event-1", ["task-2", "task-1"], "staff-1"],
+  ]);
+});
+
 test("authenticated dashboard refreshes do not consume the public form rate limit", async () => {
   const app = createApp({
     enquiryService: { async create() {} },

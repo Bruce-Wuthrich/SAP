@@ -137,6 +137,24 @@ export function createApp({
       ),
     );
     app.patch(
+      "/api/admin/gantt/:taskId",
+      adminHandler(
+        "gantt.manage",
+        (request, staff) =>
+          adminService.updateGanttTask(request.params.taskId, request.body, staff),
+        authorizeStaff,
+      ),
+    );
+    app.post(
+      "/api/admin/gantt/reorder",
+      adminHandler(
+        "gantt.manage",
+        (request, staff) =>
+          adminService.reorderGanttTasks(request.body.eventId, request.body.taskIds, staff),
+        authorizeStaff,
+      ),
+    );
+    app.patch(
       "/api/admin/reviews/:reviewId",
       adminHandler(
         "reviews.manage",

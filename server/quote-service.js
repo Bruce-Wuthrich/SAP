@@ -46,12 +46,18 @@ export function createQuoteService({
     if (!allowed) throw new QuoteServiceError(403, "You cannot access this event.");
   }
 
-  async function deliver({ draft, staff, existingDelivery = null }) {
-    const prepared = normalizeDraft(draft);
+  async function prepareDelivery(input, staff) {
+    const prepared = normalizeDraft(input);
     await ensureAccess(prepared.eventId, staff);
     const event = await repository.getEventForQuote(prepared.eventId);
     if (!event) throw new QuoteServiceError(404, "Event not found.");
+    if (event.status !== "en_preparation") {
+      throw new QuoteServiceError(409, "The event must be en_preparation before sending a quote.");
+    }
+    return { prepared, event };
+  }
 
+  async function deliver({ prepared, event, staff, existingDelivery = null }) {
     const reference = existingDelivery?.reference ?? referenceFactory(event.reference);
     const delivery =
       existingDelivery ??
@@ -63,6 +69,7 @@ export function createQuoteService({
       }));
 
     let temporaryPath;
+    let providerAccepted = false;
     try {
       temporaryPath = await pdfGenerator.create({ ...prepared, event, reference });
       const content = await readFile(temporaryPath);
@@ -73,8 +80,9 @@ export function createQuoteService({
         reference,
         attachment: { filename: `${reference}.pdf`, content },
       });
+      providerAccepted = true;
       const deliveryDate = now().toISOString();
-      await repository.markQuoteSent(delivery.id, deliveryDate);
+      await repository.markQuoteSent(delivery.id, deliveryDate, staff.id);
       return {
         id: delivery.id,
         reference,
@@ -83,6 +91,18 @@ export function createQuoteService({
         deliveryDate,
       };
     } catch (error) {
+      if (providerAccepted) {
+        throw new QuoteServiceError(
+          502,
+          "The quote was accepted by the email provider, but confirmation is uncertain. Do not retry automatically.",
+          {
+            quoteId: delivery.id,
+            reference,
+            deliveryStateUncertain: true,
+            cause: error,
+          },
+        );
+      }
       try {
         await repository.markQuoteFailed(delivery.id, now().toISOString());
       } catch {
@@ -111,7 +131,8 @@ export function createQuoteService({
       if (input?.approved !== true) {
         throw new QuoteServiceError(400, "Explicit Admin approval is required.");
       }
-      return deliver({ draft: input, staff });
+      const preparedDelivery = await prepareDelivery(input, staff);
+      return deliver({ ...preparedDelivery, staff });
     },
 
     async retry(quoteId, input, staff) {
@@ -123,7 +144,15 @@ export function createQuoteService({
       if (existingDelivery.event_id !== input.eventId) {
         throw new QuoteServiceError(400, "Quote and event do not match.");
       }
-      return deliver({ draft: input, staff, existingDelivery });
+      if (existingDelivery.send_status !== "echec") {
+        throw new QuoteServiceError(409, "Only a failed quote delivery can be retried.");
+      }
+      const preparedDelivery = await prepareDelivery(input, staff);
+      const claimedDelivery = await repository.claimQuoteRetry(quoteId);
+      if (!claimedDelivery) {
+        throw new QuoteServiceError(409, "This quote delivery is already being retried.");
+      }
+      return deliver({ ...preparedDelivery, staff, existingDelivery: claimedDelivery });
     },
   };
 }

@@ -1,5 +1,7 @@
-import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { GanttManager } from "./GanttManager";
 import { QuoteManager } from "./QuoteManager";
+import { StatusWorkflow } from "./StatusWorkflow";
 import { SuperAdminManager } from "./SuperAdminManager";
 import { useAdminAuth } from "./AdminAuth";
 
@@ -45,14 +47,6 @@ const emptyDashboard: DashboardData = {
   reviews: [],
   jobs: [],
 };
-const eventStatuses = [
-  "demande_recue",
-  "en_preparation",
-  "devis_envoye",
-  "confirme",
-  "en_production",
-  "termine",
-];
 const sectionLabels: Record<Section, string> = {
   staff: "Gestion des administrateurs",
   requests: "Demandes reçues",
@@ -92,10 +86,6 @@ export function AdminDashboard() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [ganttEventId, setGanttEventId] = useState("");
-  const [ganttTitle, setGanttTitle] = useState("");
-  const [ganttStart, setGanttStart] = useState("");
-  const [ganttEnd, setGanttEnd] = useState("");
 
   const hasPermission = useCallback(
     (permission: string) =>
@@ -162,8 +152,10 @@ export function AdminDashboard() {
       await request(path, { method, body: JSON.stringify(body) });
       setNotice(message);
       await refresh();
+      return true;
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "La modification a échoué.");
+      return false;
     }
   }
 
@@ -172,23 +164,6 @@ export function AdminDashboard() {
   const failedQuotes = data.quotes.filter((quote) => quote.send_status === "echec");
   const failedEmails = data.emails.filter((email) => email.status === "echec");
   const topReview = data.reviews.find((review) => review.is_top === true);
-
-  async function addGanttTask(event: FormEvent) {
-    event.preventDefault();
-    await mutate(
-      "/api/admin/gantt",
-      "POST",
-      {
-        eventId: ganttEventId,
-        title: ganttTitle,
-        startAt: new Date(ganttStart).toISOString(),
-        endAt: new Date(ganttEnd).toISOString(),
-        progress: 0,
-      },
-      "La tâche Gantt a été ajoutée.",
-    );
-    setGanttTitle("");
-  }
 
   return (
     <main className="mx-auto min-h-screen max-w-[1500px] px-4 py-8 md:px-8 lg:px-12">
@@ -314,27 +289,6 @@ export function AdminDashboard() {
                         </select>
                       </label>
                     )}
-                    {hasPermission("events.manage") && (
-                      <label>
-                        Statut
-                        <select
-                          className="contact-field"
-                          value={String(event.status)}
-                          onChange={(change) =>
-                            mutate(
-                              `/api/admin/events/${event.id}/status`,
-                              "PATCH",
-                              { status: change.target.value },
-                              "Le statut a été modifié et ajouté à l’historique.",
-                            )
-                          }
-                        >
-                          {eventStatuses.map((status) => (
-                            <option key={status}>{status}</option>
-                          ))}
-                        </select>
-                      </label>
-                    )}
                   </div>
                 </article>
               ))}
@@ -375,11 +329,14 @@ export function AdminDashboard() {
       {!loading && section === "history" && (
         <Module
           title="Statuts et historique"
-          description="Historique immuable des changements de statut."
+          description="Transitions métier contrôlées et historique immuable avec auteur et date."
         >
-          <DataList
-            rows={data.statusHistory}
-            fields={["event_id", "old_status", "new_status", "changed_at"]}
+          <StatusWorkflow
+            events={data.events}
+            history={data.statusHistory}
+            profiles={data.profiles}
+            canManage={hasPermission("events.manage")}
+            mutate={mutate}
           />
         </Module>
       )}
@@ -437,66 +394,15 @@ export function AdminDashboard() {
       )}
 
       {!loading && section === "gantt" && (
-        <Module title="Gantt" description="Planification des tâches de production par dossier.">
-          <form
-            className="mb-8 grid gap-4 border border-primary/20 p-5 md:grid-cols-2"
-            onSubmit={addGanttTask}
-          >
-            <label>
-              Dossier
-              <select
-                className="contact-field"
-                value={ganttEventId}
-                onChange={(event) => setGanttEventId(event.target.value)}
-                required
-              >
-                <option value="">Choisir</option>
-                {data.events.map((event) => (
-                  <option key={String(event.id)} value={String(event.id)}>
-                    {event.reference} · {event.event_title}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Tâche
-              <input
-                className="contact-field"
-                value={ganttTitle}
-                onChange={(event) => setGanttTitle(event.target.value)}
-                required
-              />
-            </label>
-            <label>
-              Début
-              <input
-                className="contact-field"
-                type="datetime-local"
-                value={ganttStart}
-                onChange={(event) => setGanttStart(event.target.value)}
-                required
-              />
-            </label>
-            <label>
-              Fin
-              <input
-                className="contact-field"
-                type="datetime-local"
-                value={ganttEnd}
-                onChange={(event) => setGanttEnd(event.target.value)}
-                required
-              />
-            </label>
-            <button
-              className="site-link justify-center border border-primary px-5 py-3 md:col-span-2"
-              type="submit"
-            >
-              Ajouter la tâche
-            </button>
-          </form>
-          <DataList
-            rows={data.gantt}
-            fields={["title", "start_at", "end_at", "progress", "responsible_id"]}
+        <Module
+          title="Gantt"
+          description="Création, responsables, progression, ordre et filtrage des tâches par événement."
+        >
+          <GanttManager
+            events={data.events}
+            profiles={data.profiles}
+            tasks={data.gantt}
+            mutate={mutate}
           />
         </Module>
       )}

@@ -88,6 +88,26 @@ test("Admin with events.view_all can prepare a quote without direct assignment",
   assert.equal(directAccessChecks, 0);
 });
 
+test("quote send requires the event to be in preparation", async () => {
+  const service = createQuoteService({
+    repository: {
+      async canStaffAccessEvent() {
+        return true;
+      },
+      async getEventForQuote() {
+        return { id: draft.eventId, reference: "EVT-ABC123", status: "demande_recue" };
+      },
+    },
+    quoteMailer: {},
+    pdfGenerator: {},
+  });
+
+  await assert.rejects(
+    () => service.send({ ...draft, approved: true }, { id: "staff-1", role: "admin" }),
+    (error) => error.statusCode === 409 && /en_preparation/.test(error.message),
+  );
+});
+
 test("approved quote is generated temporarily, sent and only delivery metadata is stored", async () => {
   const writes = [];
   const generator = await temporaryGenerator();
@@ -99,6 +119,7 @@ test("approved quote is generated temporarily, sent and only delivery metadata i
       return {
         id: draft.eventId,
         reference: "EVT-ABC123",
+        status: "en_preparation",
         client_first_name: "Ada",
         client_last_name: "Lovelace",
       };
@@ -107,8 +128,8 @@ test("approved quote is generated temporarily, sent and only delivery metadata i
       writes.push(["create", metadata]);
       return { id: "quote-1", ...metadata, send_status: "en_attente" };
     },
-    async markQuoteSent(id, date) {
-      writes.push(["sent", { id, date }]);
+    async markQuoteSent(id, date, actorId) {
+      writes.push(["sent", { id, date, actorId }]);
     },
     async markQuoteFailed(id) {
       writes.push(["failed", { id }]);
@@ -152,7 +173,10 @@ test("approved quote is generated temporarily, sent and only delivery metadata i
   assert.equal(sent[0].attachment.filename, "DEV-EVT-ABC123-001.pdf");
   assert.equal(Buffer.isBuffer(sent[0].attachment.content), true);
   assert.equal(await pathExists(generator.path), false);
-  assert.equal(writes[1][0], "sent");
+  assert.deepEqual(writes[1], [
+    "sent",
+    { id: "quote-1", date: "2027-01-02T03:04:05.000Z", actorId: "staff-1" },
+  ]);
 });
 
 test("failed quote email deletes the temporary PDF and marks metadata as failed", async () => {
@@ -164,7 +188,7 @@ test("failed quote email deletes the temporary PDF and marks metadata as failed"
         return true;
       },
       async getEventForQuote() {
-        return { id: draft.eventId, reference: "EVT-ABC123" };
+        return { id: draft.eventId, reference: "EVT-ABC123", status: "en_preparation" };
       },
       async createQuoteDelivery(metadata) {
         return { id: "quote-2", ...metadata };
@@ -209,6 +233,7 @@ test("failed delivery can be regenerated and retried without storing a second qu
   const generator = await temporaryGenerator();
   let createCalls = 0;
   const sent = [];
+  const claims = [];
   const service = createQuoteService({
     repository: {
       async getQuoteDelivery() {
@@ -220,11 +245,21 @@ test("failed delivery can be regenerated and retried without storing a second qu
           send_status: "echec",
         };
       },
+      async claimQuoteRetry(id) {
+        claims.push(id);
+        return {
+          id,
+          event_id: draft.eventId,
+          reference: "DEV-EVT-ABC123-003",
+          recipient_email: draft.recipientEmail,
+          send_status: "en_attente",
+        };
+      },
       async canStaffAccessEvent() {
         return true;
       },
       async getEventForQuote() {
-        return { id: draft.eventId, reference: "EVT-ABC123" };
+        return { id: draft.eventId, reference: "EVT-ABC123", status: "en_preparation" };
       },
       async createQuoteDelivery() {
         createCalls += 1;
@@ -248,6 +283,271 @@ test("failed delivery can be regenerated and retried without storing a second qu
   assert.equal(result.reference, "DEV-EVT-ABC123-003");
   assert.equal(result.sendStatus, "envoye");
   assert.equal(createCalls, 0);
+  assert.deepEqual(claims, ["quote-3"]);
   assert.deepEqual(sent, ["quote-3"]);
+  assert.equal(await pathExists(generator.path), false);
+});
+
+test("malformed quote retry is rejected before the atomic claim", async () => {
+  let claims = 0;
+  const service = createQuoteService({
+    repository: {
+      async getQuoteDelivery() {
+        return {
+          id: "quote-malformed",
+          event_id: draft.eventId,
+          reference: "DEV-MALFORMED",
+          send_status: "echec",
+        };
+      },
+      async claimQuoteRetry() {
+        claims += 1;
+      },
+    },
+    quoteMailer: {},
+    pdfGenerator: {},
+  });
+
+  await assert.rejects(
+    () =>
+      service.retry(
+        "quote-malformed",
+        { ...draft, recipientEmail: "invalid", approved: true },
+        { id: "staff-1", role: "admin" },
+      ),
+    (error) => error.statusCode === 400,
+  );
+  assert.equal(claims, 0);
+});
+
+test("unauthorized quote retry is rejected before the atomic claim", async () => {
+  let claims = 0;
+  const service = createQuoteService({
+    repository: {
+      async getQuoteDelivery() {
+        return {
+          id: "quote-denied",
+          event_id: draft.eventId,
+          reference: "DEV-DENIED",
+          send_status: "echec",
+        };
+      },
+      async canStaffAccessEvent() {
+        return false;
+      },
+      async claimQuoteRetry() {
+        claims += 1;
+      },
+    },
+    quoteMailer: {},
+    pdfGenerator: {},
+  });
+
+  await assert.rejects(
+    () =>
+      service.retry(
+        "quote-denied",
+        { ...draft, approved: true },
+        { id: "staff-1", role: "admin", permissions: [] },
+      ),
+    (error) => error.statusCode === 403,
+  );
+  assert.equal(claims, 0);
+});
+
+test("ineligible event quote retry is rejected before the atomic claim", async () => {
+  let claims = 0;
+  const service = createQuoteService({
+    repository: {
+      async getQuoteDelivery() {
+        return {
+          id: "quote-status",
+          event_id: draft.eventId,
+          reference: "DEV-STATUS",
+          send_status: "echec",
+        };
+      },
+      async canStaffAccessEvent() {
+        return true;
+      },
+      async getEventForQuote() {
+        return { id: draft.eventId, reference: "EVT-STATUS", status: "devis_envoye" };
+      },
+      async claimQuoteRetry() {
+        claims += 1;
+      },
+    },
+    quoteMailer: {},
+    pdfGenerator: {},
+  });
+
+  await assert.rejects(
+    () =>
+      service.retry(
+        "quote-status",
+        { ...draft, approved: true },
+        { id: "staff-1", role: "admin", permissions: [] },
+      ),
+    (error) => error.statusCode === 409,
+  );
+  assert.equal(claims, 0);
+});
+
+test("quote retry rejects deliveries that are not failed", async () => {
+  let claims = 0;
+  const service = createQuoteService({
+    repository: {
+      async getQuoteDelivery() {
+        return {
+          id: "quote-sent",
+          event_id: draft.eventId,
+          reference: "DEV-EVT-ABC123-SENT",
+          send_status: "envoye",
+        };
+      },
+      async claimQuoteRetry() {
+        claims += 1;
+      },
+    },
+    quoteMailer: {},
+    pdfGenerator: {},
+  });
+
+  await assert.rejects(
+    () =>
+      service.retry("quote-sent", { ...draft, approved: true }, { id: "staff-1", role: "admin" }),
+    (error) => error.statusCode === 409 && /failed quote delivery/.test(error.message),
+  );
+  assert.equal(claims, 0);
+});
+
+test("concurrent quote retry loses the atomic claim before sending", async () => {
+  let sends = 0;
+  const service = createQuoteService({
+    repository: {
+      async getQuoteDelivery() {
+        return {
+          id: "quote-4",
+          event_id: draft.eventId,
+          reference: "DEV-EVT-ABC123-004",
+          send_status: "echec",
+        };
+      },
+      async claimQuoteRetry() {
+        return null;
+      },
+      async canStaffAccessEvent() {
+        return true;
+      },
+      async getEventForQuote() {
+        return { id: draft.eventId, reference: "EVT-ABC123", status: "en_preparation" };
+      },
+    },
+    quoteMailer: {
+      async sendQuote() {
+        sends += 1;
+      },
+    },
+    pdfGenerator: {},
+  });
+
+  await assert.rejects(
+    () => service.retry("quote-4", { ...draft, approved: true }, { id: "staff-1", role: "admin" }),
+    (error) => error.statusCode === 409 && /already being retried/.test(error.message),
+  );
+  assert.equal(sends, 0);
+});
+
+test("two concurrent quote retries send only one email", async () => {
+  const generator = await temporaryGenerator();
+  let deliveryStatus = "echec";
+  let sends = 0;
+  const repository = {
+    async getQuoteDelivery() {
+      return {
+        id: "quote-race",
+        event_id: draft.eventId,
+        reference: "DEV-EVT-RACE",
+        send_status: deliveryStatus,
+      };
+    },
+    async claimQuoteRetry() {
+      if (deliveryStatus !== "echec") return null;
+      deliveryStatus = "en_attente";
+      return {
+        id: "quote-race",
+        event_id: draft.eventId,
+        reference: "DEV-EVT-RACE",
+        send_status: deliveryStatus,
+      };
+    },
+    async canStaffAccessEvent() {
+      return true;
+    },
+    async getEventForQuote() {
+      return { id: draft.eventId, reference: "EVT-RACE", status: "en_preparation" };
+    },
+    async markQuoteSent() {
+      deliveryStatus = "envoye";
+    },
+    async markQuoteFailed() {
+      deliveryStatus = "echec";
+    },
+  };
+  const service = createQuoteService({
+    repository,
+    quoteMailer: {
+      async sendQuote() {
+        sends += 1;
+      },
+    },
+    pdfGenerator: generator,
+  });
+  const input = { ...draft, approved: true };
+  const staff = { id: "staff-1", role: "admin" };
+
+  const results = await Promise.allSettled([
+    service.retry("quote-race", input, staff),
+    service.retry("quote-race", input, staff),
+  ]);
+
+  assert.equal(sends, 1);
+  assert.equal(deliveryStatus, "envoye");
+  assert.deepEqual(results.map((result) => result.status).sort(), ["fulfilled", "rejected"]);
+});
+
+test("successful provider send is never marked failed when database finalization is uncertain", async () => {
+  const generator = await temporaryGenerator();
+  let failedWrites = 0;
+  const service = createQuoteService({
+    repository: {
+      async canStaffAccessEvent() {
+        return true;
+      },
+      async getEventForQuote() {
+        return { id: draft.eventId, reference: "EVT-ABC123", status: "en_preparation" };
+      },
+      async createQuoteDelivery(metadata) {
+        return { id: "quote-5", ...metadata };
+      },
+      async markQuoteSent() {
+        throw new Error("database response lost");
+      },
+      async markQuoteFailed() {
+        failedWrites += 1;
+      },
+    },
+    quoteMailer: { async sendQuote() {} },
+    pdfGenerator: generator,
+  });
+
+  await assert.rejects(
+    () => service.send({ ...draft, approved: true }, { id: "staff-1", role: "admin" }),
+    (error) =>
+      error.statusCode === 502 &&
+      error.deliveryStateUncertain === true &&
+      /do not retry/i.test(error.message),
+  );
+  assert.equal(failedWrites, 0);
   assert.equal(await pathExists(generator.path), false);
 });

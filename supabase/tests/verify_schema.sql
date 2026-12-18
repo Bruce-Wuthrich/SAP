@@ -159,3 +159,74 @@ SELECT
     has_column_privilege('anon', 'public.site_settings', 'key', 'SELECT') AS public_key_visible,
     has_column_privilege('anon', 'public.site_settings', 'updated_by', 'SELECT') AS actor_hidden;
 -- Résultat attendu : true, false.
+
+-- 12. Workflow métier et Gantt : seuls les appels serveur peuvent exécuter
+-- les opérations atomiques ajoutées par la quatrième migration.
+SELECT
+    to_regprocedure('public.change_event_status(uuid,public.event_status,uuid)') IS NOT NULL
+        AS status_workflow_exists,
+    to_regprocedure('public.mark_quote_sent(uuid,timestamptz,uuid)') IS NOT NULL
+        AS quote_workflow_exists,
+    to_regprocedure('public.reorder_gantt_tasks(uuid,uuid[])') IS NOT NULL
+        AS gantt_reorder_exists;
+-- Résultat attendu : true, true, true.
+
+SELECT tgname
+FROM pg_trigger
+WHERE tgrelid = 'public.events'::regclass
+  AND tgname = 'events_guard_status_transition'
+  AND NOT tgisinternal;
+-- Résultat attendu : une ligne.
+
+SELECT tgname
+FROM pg_trigger
+WHERE tgrelid = 'public.quote_deliveries'::regclass
+  AND tgname = 'quote_delivery_sync_event'
+  AND NOT tgisinternal;
+-- Résultat attendu : zéro ligne (ancien trigger supprimé).
+
+SELECT tgname
+FROM pg_trigger
+WHERE tgrelid = 'public.gantt_tasks'::regclass
+  AND tgname = 'gantt_tasks_append_sort_order'
+  AND NOT tgisinternal;
+-- Résultat attendu : une ligne.
+
+SELECT conname, condeferrable, condeferred
+FROM pg_constraint
+WHERE conrelid = 'public.gantt_tasks'::regclass
+  AND conname = 'gantt_tasks_event_sort_order_unique';
+-- Résultat attendu : une ligne avec true, true.
+
+SELECT
+    has_function_privilege(
+        'service_role',
+        'public.change_event_status(uuid,public.event_status,uuid)',
+        'EXECUTE'
+    ) AS service_role_can_change_status,
+    has_function_privilege(
+        'authenticated',
+        'public.change_event_status(uuid,public.event_status,uuid)',
+        'EXECUTE'
+    ) AS browser_cannot_change_status,
+    has_function_privilege(
+        'service_role',
+        'public.mark_quote_sent(uuid,timestamptz,uuid)',
+        'EXECUTE'
+    ) AS service_role_can_mark_quote_sent,
+    has_function_privilege(
+        'authenticated',
+        'public.mark_quote_sent(uuid,timestamptz,uuid)',
+        'EXECUTE'
+    ) AS browser_cannot_mark_quote_sent,
+    has_function_privilege(
+        'service_role',
+        'public.reorder_gantt_tasks(uuid,uuid[])',
+        'EXECUTE'
+    ) AS service_role_can_reorder_gantt,
+    has_function_privilege(
+        'authenticated',
+        'public.reorder_gantt_tasks(uuid,uuid[])',
+        'EXECUTE'
+    ) AS browser_cannot_reorder_gantt;
+-- Résultat attendu : true, false, true, false, true, false.

@@ -62,8 +62,10 @@ Routes cibles :
 | GET | `/api/admin/session` | Personnel actif | Restaurer le profil, le rôle et les permissions |
 | GET | `/api/admin/dashboard` | Personnel actif | Charger les modules autorisés du tableau de bord |
 | PATCH | `/api/admin/events/:eventId/assignment` | `events.assign` | Affecter un responsable |
-| PATCH | `/api/admin/events/:eventId/status` | `events.manage` | Changer le statut et alimenter l’historique |
-| POST | `/api/admin/gantt` | `gantt.manage` | Ajouter une tâche de planification |
+| PATCH | `/api/admin/events/:eventId/status` | `events.manage` | Appliquer uniquement la prochaine transition autorisée et alimenter l’historique avec l’auteur |
+| POST | `/api/admin/gantt` | `gantt.manage` | Ajouter une tâche avec dates et responsable |
+| PATCH | `/api/admin/gantt/:taskId` | `gantt.manage` | Modifier la progression, le responsable, les dates ou le contenu d’une tâche |
+| POST | `/api/admin/gantt/reorder` | `gantt.manage` | Réordonner atomiquement les tâches d’un événement |
 | PATCH | `/api/admin/reviews/:reviewId` | `reviews.manage` | Publier, masquer ou choisir le Top commentaire |
 | POST | `/api/admin/quotes/prepare` | `quotes.send` | Valider et prévisualiser les totaux sans enregistrer le contenu |
 | POST | `/api/admin/quotes/:eventId/send` | Admin autorisé | Générer, envoyer puis supprimer un devis temporaire |
@@ -74,7 +76,13 @@ Routes cibles :
 | POST | `/webhooks/resend` | Signature Resend | Recevoir les événements et e-mails entrants |
 | GET | `/health` | Public | Vérifier le service sans exposer de secret |
 
+Transitions manuelles autorisées :
 
+```text
+demande_recue → en_preparation → devis_envoye → confirme → en_production → termine
+```
+
+L’envoi réussi d’un devis fait passer automatiquement le dossier de `en_preparation` à `devis_envoye`. L’opération est atomique et l’Admin ayant approuvé l’envoi est enregistré comme auteur.
 
 ### Supabase PostgreSQL
 
@@ -128,11 +136,12 @@ Responsabilités :
 ### Devis
 
 1. Un Admin autorisé demande l’envoi.
-2. Express relit les données métier courantes.
+2. Express relit les données métier courantes et enregistre une livraison en attente ; une reprise revendique atomiquement la livraison en échec.
 3. Express génère le PDF dans un emplacement temporaire.
 4. Resend envoie le PDF au client.
-5. Express enregistre uniquement référence, date, destinataire et statut.
-6. Le fichier temporaire est supprimé, succès ou échec compris.
+5. Express enregistre uniquement référence, date, destinataire et statut, puis fait avancer le dossier atomiquement.
+6. Un échec fournisseur rend la livraison réessayable ; un succès fournisseur dont la confirmation SQL est incertaine n’est jamais reclassé en échec.
+7. Le fichier temporaire est supprimé, succès ou échec compris.
 
 ### Réponse par e-mail
 

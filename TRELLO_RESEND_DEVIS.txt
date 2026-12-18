@@ -1,0 +1,165 @@
+TICKET TRELLO — SYSTÈME DE DEVIS ET RESEND
+===========================================
+
+RESEND, C’EST QUOI ?
+--------------------
+
+Resend est un service qui permet à une application d’envoyer automatiquement des e-mails.
+
+Dans le projet SAP, Resend sert notamment à :
+- envoyer les confirmations après les formulaires Contact et Estimate ;
+- prévenir l’équipe lorsqu’une nouvelle demande arrive ;
+- envoyer le devis PDF au client ;
+- gérer les erreurs d’envoi et permettre une nouvelle tentative.
+
+Resend utilise une clé API privée. Cette clé reste uniquement dans le serveur Express et dans le fichier local .env. Elle ne doit jamais être placée dans React, Discord ou GitHub.
+
+Ne jamais mettre la vraie clé Resend dans GitHub.
+
+
+CE QUE J’AI FAIT
+----------------
+
+J’ai développé le système de préparation et d’envoi des devis.
+
+1. Préparation du devis
+
+Dans la page Admin, j’ai ajouté un formulaire permettant d’indiquer :
+- le dossier de l’événement ;
+- l’adresse e-mail du client ;
+- la description de la prestation ;
+- la quantité ;
+- le prix unitaire ;
+- la TVA ;
+- les notes du devis.
+
+Le système calcule automatiquement le sous-total, la TVA et le prix total.
+
+2. Validation par l’Admin
+
+Avant l’envoi, un résumé du devis est affiché.
+
+L’Admin doit confirmer qu’il a vérifié le devis. Sans cette validation, le serveur refuse l’envoi.
+
+Le serveur vérifie également que l’utilisateur :
+- est connecté ;
+- possède la permission quotes.send ;
+- a le droit d’accéder au dossier concerné.
+
+3. Génération temporaire du PDF
+
+Après la validation, Express génère automatiquement un véritable fichier PDF contenant :
+- la référence du devis ;
+- la référence du dossier ;
+- les informations du client ;
+- les prestations ;
+- les prix ;
+- la TVA ;
+- le total ;
+- les notes.
+
+Le PDF est créé uniquement dans le dossier temporaire du serveur.
+
+4. Envoi avec Resend
+
+Express transmet le PDF à Resend.
+
+Resend envoie ensuite l’e-mail au client avec le devis en pièce jointe.
+
+Le parcours est donc :
+
+Admin valide le devis
+→ Express génère le PDF temporaire
+→ Resend envoie l’e-mail au client
+→ Express supprime le PDF temporaire
+
+5. Suppression et non-archivage
+
+Le PDF temporaire est automatiquement supprimé après l’envoi.
+
+Il est également supprimé si l’envoi échoue.
+
+Le système ne conserve jamais :
+- le PDF ;
+- le contenu complet du devis ;
+- une URL du PDF ;
+- un chemin local ;
+- un chemin Supabase Storage ;
+- un fichier binaire ;
+- une copie JSON complète du devis.
+
+Seules les informations suivantes sont conservées dans Supabase :
+- la référence ;
+- la date de la tentative ;
+- l’adresse du destinataire ;
+- le statut de l’envoi : en attente, envoyé ou échec.
+
+6. Gestion des erreurs
+
+Si Resend ne peut pas envoyer l’e-mail :
+- le statut du devis passe à échec ;
+- un message d’erreur est affiché à l’Admin ;
+- l’Admin peut corriger les informations ;
+- un nouveau PDF temporaire peut être généré ;
+- l’envoi peut être relancé sans créer un deuxième devis dans la base.
+
+7. Interface Admin
+
+L’interface est disponible sur la route :
+
+/admin
+
+Elle permet de :
+- préparer le devis ;
+- vérifier les montants ;
+- valider le contenu ;
+- envoyer le devis ;
+- voir les erreurs ;
+- régénérer et renvoyer un devis en échec.
+
+8. Routes Express ajoutées
+
+POST /api/admin/quotes/prepare
+POST /api/admin/quotes/:eventId/send
+POST /api/admin/quotes/:quoteId/retry
+
+Ces routes sont protégées et nécessitent la permission quotes.send.
+
+9. Correction de Vite
+
+J’ai aussi corrigé les deux avertissements de Vite :
+- remplacement de __dirname par import.meta.dirname ;
+- correction de l’import du fichier site.json.
+
+Le build fonctionne maintenant sans ces avertissements.
+
+
+VÉRIFICATIONS
+-------------
+
+J’ai ajouté des tests pour vérifier :
+- la validation des informations ;
+- le calcul des montants ;
+- les permissions Admin ;
+- la génération réelle du PDF ;
+- l’envoi de la pièce jointe ;
+- la suppression du PDF après un succès ;
+- la suppression du PDF après un échec ;
+- les informations conservées dans Supabase ;
+- la régénération et la nouvelle tentative.
+
+Résultats :
+- 34 tests réussis ;
+- 0 test en échec ;
+- TypeScript réussi ;
+- build Vite réussi ;
+- audit npm : 0 vulnérabilité ;
+- aucun PDF temporaire restant après les tests.
+
+
+RÉSUMÉ COURT POUR TRELLO
+------------------------
+
+J’ai développé le système de devis sécurisé du projet SAP. L’Admin prépare et valide le devis depuis la page /admin. Express génère ensuite un PDF temporaire et demande à Resend de l’envoyer au client. Le PDF est supprimé après l’envoi, même en cas d’erreur. Seules la référence, la date, le destinataire et le statut sont conservés dans Supabase. Si l’envoi échoue, l’Admin voit l’erreur et peut régénérer puis renvoyer le devis. Le système est protégé par les permissions Admin et couvert par des tests automatisés.
+
+Le fonctionnement a été validé localement. Un test final avec le véritable projet Supabase et la véritable configuration Resend reste nécessaire avant la mise en production.
