@@ -69,37 +69,38 @@ export function createSupabaseRepository(client) {
       const result = await client
         .from("quote_deliveries")
         .insert(metadata)
-        .select("id, event_id, reference, delivery_date, recipient_email, send_status")
+        .select(
+          "id, event_id, reference, delivery_date, recipient_email, send_status, retry_claimed_at, retry_claim_token",
+        )
         .single();
       return assertResult(result);
     },
 
-    async markQuoteSent(id, deliveryDate, actorId) {
+    async markQuoteSent(id, deliveryDate, actorId, claimToken) {
       const result = await client.rpc("mark_quote_sent", {
         quote_delivery_id: id,
         delivered_at: deliveryDate,
         actor_id: actorId,
+        claim_token: claimToken,
       });
       return assertResult(result);
     },
 
-    async markQuoteFailed(id, deliveryDate) {
-      const result = await client
-        .from("quote_deliveries")
-        .update({ send_status: "echec", delivery_date: deliveryDate })
-        .eq("id", id)
-        .eq("send_status", "en_attente");
-      assertResult(result);
+    async markQuoteFailed(id, deliveryDate, claimToken) {
+      const result = await client.rpc("mark_quote_failed", {
+        quote_delivery_id: id,
+        failed_at: deliveryDate,
+        claim_token: claimToken,
+      });
+      return assertResult(result);
     },
 
-    async claimQuoteRetry(id) {
-      const result = await client
-        .from("quote_deliveries")
-        .update({ send_status: "en_attente", delivery_date: null })
-        .eq("id", id)
-        .eq("send_status", "echec")
-        .select("id, event_id, reference, delivery_date, recipient_email, send_status")
-        .maybeSingle();
+    async claimQuoteRetry(id, claimedAt, claimToken) {
+      const result = await client.rpc("claim_quote_retry", {
+        quote_delivery_id: id,
+        claimed_at: claimedAt,
+        claim_token: claimToken,
+      });
       return assertResult(result);
     },
 
@@ -117,7 +118,9 @@ export function createSupabaseRepository(client) {
     async getQuoteDelivery(quoteId) {
       const result = await client
         .from("quote_deliveries")
-        .select("id, event_id, reference, delivery_date, recipient_email, send_status")
+        .select(
+          "id, event_id, reference, delivery_date, recipient_email, send_status, retry_claimed_at, retry_claim_token",
+        )
         .eq("id", quoteId)
         .maybeSingle();
       return assertResult(result);

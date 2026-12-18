@@ -136,12 +136,13 @@ Responsabilités :
 ### Devis
 
 1. Un Admin autorisé demande l’envoi.
-2. Express relit les données métier courantes et enregistre une livraison en attente ; une reprise revendique atomiquement la livraison en échec.
-3. Express génère le PDF dans un emplacement temporaire.
-4. Resend envoie le PDF au client.
-5. Express enregistre uniquement référence, date, destinataire et statut, puis fait avancer le dossier atomiquement.
-6. Un échec fournisseur rend la livraison réessayable ; un succès fournisseur dont la confirmation SQL est incertaine n’est jamais reclassé en échec.
-7. Le fichier temporaire est supprimé, succès ou échec compris.
+2. Express relit les données métier courantes et enregistre une livraison avec un bail de traitement ; une reprise revendique atomiquement une livraison en échec ou un bail expiré depuis 15 minutes.
+3. Chaque bail possède un jeton unique : seul son propriétaire peut confirmer l’envoi ou enregistrer l’échec.
+4. Express génère le PDF dans un emplacement temporaire.
+5. Resend envoie le PDF au client.
+6. Express enregistre uniquement référence, date, destinataire et statut, puis fait avancer le dossier atomiquement.
+7. Un échec fournisseur rend la livraison réessayable ; un succès fournisseur dont la confirmation SQL est incertaine n’est jamais reclassé en échec.
+8. Le fichier temporaire est supprimé, succès ou échec compris.
 
 ### Réponse par e-mail
 

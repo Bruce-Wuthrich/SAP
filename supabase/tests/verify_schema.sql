@@ -71,7 +71,7 @@ WHERE table_schema = 'public'
 ORDER BY ordinal_position;
 
 -- Colonnes attendues uniquement : id, event_id, reference, delivery_date,
--- recipient_email, send_status.
+-- recipient_email, send_status, retry_claimed_at, retry_claim_token.
 
 -- 6. Aucun bucket de devis ; bucket des documents privé.
 SELECT id, name, public, file_size_limit
@@ -165,11 +165,15 @@ SELECT
 SELECT
     to_regprocedure('public.change_event_status(uuid,public.event_status,uuid)') IS NOT NULL
         AS status_workflow_exists,
-    to_regprocedure('public.mark_quote_sent(uuid,timestamptz,uuid)') IS NOT NULL
+    to_regprocedure('public.claim_quote_retry(uuid,timestamptz,uuid)') IS NOT NULL
+        AS quote_retry_claim_exists,
+    to_regprocedure('public.mark_quote_failed(uuid,timestamptz,uuid)') IS NOT NULL
+        AS quote_failure_workflow_exists,
+    to_regprocedure('public.mark_quote_sent(uuid,timestamptz,uuid,uuid)') IS NOT NULL
         AS quote_workflow_exists,
     to_regprocedure('public.reorder_gantt_tasks(uuid,uuid[])') IS NOT NULL
         AS gantt_reorder_exists;
--- Résultat attendu : true, true, true.
+-- Résultat attendu : true, true, true, true, true.
 
 SELECT tgname
 FROM pg_trigger
@@ -211,12 +215,32 @@ SELECT
     ) AS browser_cannot_change_status,
     has_function_privilege(
         'service_role',
-        'public.mark_quote_sent(uuid,timestamptz,uuid)',
+        'public.claim_quote_retry(uuid,timestamptz,uuid)',
+        'EXECUTE'
+    ) AS service_role_can_claim_quote_retry,
+    has_function_privilege(
+        'authenticated',
+        'public.claim_quote_retry(uuid,timestamptz,uuid)',
+        'EXECUTE'
+    ) AS browser_cannot_claim_quote_retry,
+    has_function_privilege(
+        'service_role',
+        'public.mark_quote_failed(uuid,timestamptz,uuid)',
+        'EXECUTE'
+    ) AS service_role_can_mark_quote_failed,
+    has_function_privilege(
+        'authenticated',
+        'public.mark_quote_failed(uuid,timestamptz,uuid)',
+        'EXECUTE'
+    ) AS browser_cannot_mark_quote_failed,
+    has_function_privilege(
+        'service_role',
+        'public.mark_quote_sent(uuid,timestamptz,uuid,uuid)',
         'EXECUTE'
     ) AS service_role_can_mark_quote_sent,
     has_function_privilege(
         'authenticated',
-        'public.mark_quote_sent(uuid,timestamptz,uuid)',
+        'public.mark_quote_sent(uuid,timestamptz,uuid,uuid)',
         'EXECUTE'
     ) AS browser_cannot_mark_quote_sent,
     has_function_privilege(
@@ -229,4 +253,4 @@ SELECT
         'public.reorder_gantt_tasks(uuid,uuid[])',
         'EXECUTE'
     ) AS browser_cannot_reorder_gantt;
--- Résultat attendu : true, false, true, false, true, false.
+-- Résultat attendu : true, false, true, false, true, false, true, false, true, false.

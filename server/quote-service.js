@@ -2,6 +2,14 @@ import { randomUUID } from "node:crypto";
 import { readFile, unlink } from "node:fs/promises";
 import { validateQuoteDraft } from "./quote-validation.js";
 
+const RETRY_LEASE_MS = 15 * 60 * 1000;
+
+function retryLeaseExpired(delivery, currentDate) {
+  if (delivery?.send_status !== "en_attente" || !delivery.retry_claimed_at) return false;
+  const claimedAt = new Date(delivery.retry_claimed_at).getTime();
+  return Number.isFinite(claimedAt) && claimedAt <= currentDate.getTime() - RETRY_LEASE_MS;
+}
+
 class QuoteServiceError extends Error {
   constructor(statusCode, message, details = {}) {
     super(message);
@@ -66,6 +74,8 @@ export function createQuoteService({
         reference,
         recipient_email: prepared.recipientEmail,
         send_status: "en_attente",
+        retry_claimed_at: now().toISOString(),
+        retry_claim_token: randomUUID(),
       }));
 
     let temporaryPath;
@@ -82,7 +92,12 @@ export function createQuoteService({
       });
       providerAccepted = true;
       const deliveryDate = now().toISOString();
-      await repository.markQuoteSent(delivery.id, deliveryDate, staff.id);
+      await repository.markQuoteSent(
+        delivery.id,
+        deliveryDate,
+        staff.id,
+        delivery.retry_claim_token,
+      );
       return {
         id: delivery.id,
         reference,
@@ -104,7 +119,11 @@ export function createQuoteService({
         );
       }
       try {
-        await repository.markQuoteFailed(delivery.id, now().toISOString());
+        await repository.markQuoteFailed(
+          delivery.id,
+          now().toISOString(),
+          delivery.retry_claim_token,
+        );
       } catch {
         // The original generation or provider error remains the useful response.
       }
@@ -141,14 +160,26 @@ export function createQuoteService({
       }
       const existingDelivery = await repository.getQuoteDelivery(quoteId);
       if (!existingDelivery) throw new QuoteServiceError(404, "Quote delivery not found.");
+      await ensureAccess(existingDelivery.event_id, staff);
       if (existingDelivery.event_id !== input.eventId) {
         throw new QuoteServiceError(400, "Quote and event do not match.");
       }
-      if (existingDelivery.send_status !== "echec") {
+      const claimTime = now();
+      const failedDelivery = existingDelivery.send_status === "echec";
+      const staleDelivery = retryLeaseExpired(existingDelivery, claimTime);
+      if (!failedDelivery && !staleDelivery) {
+        if (existingDelivery.send_status === "en_attente") {
+          throw new QuoteServiceError(409, "This quote delivery is already being retried.");
+        }
         throw new QuoteServiceError(409, "Only a failed quote delivery can be retried.");
       }
       const preparedDelivery = await prepareDelivery(input, staff);
-      const claimedDelivery = await repository.claimQuoteRetry(quoteId);
+      const claimToken = randomUUID();
+      const claimedDelivery = await repository.claimQuoteRetry(
+        quoteId,
+        claimTime.toISOString(),
+        claimToken,
+      );
       if (!claimedDelivery) {
         throw new QuoteServiceError(409, "This quote delivery is already being retried.");
       }

@@ -128,8 +128,8 @@ test("approved quote is generated temporarily, sent and only delivery metadata i
       writes.push(["create", metadata]);
       return { id: "quote-1", ...metadata, send_status: "en_attente" };
     },
-    async markQuoteSent(id, date, actorId) {
-      writes.push(["sent", { id, date, actorId }]);
+    async markQuoteSent(id, date, actorId, claimToken) {
+      writes.push(["sent", { id, date, actorId, claimToken }]);
     },
     async markQuoteFailed(id) {
       writes.push(["failed", { id }]);
@@ -157,15 +157,24 @@ test("approved quote is generated temporarily, sent and only delivery metadata i
     sendStatus: "envoye",
     deliveryDate: "2027-01-02T03:04:05.000Z",
   });
-  assert.deepEqual(writes[0], [
-    "create",
+  assert.equal(writes[0][0], "create");
+  assert.deepEqual(
+    {
+      event_id: writes[0][1].event_id,
+      reference: writes[0][1].reference,
+      recipient_email: writes[0][1].recipient_email,
+      send_status: writes[0][1].send_status,
+      retry_claimed_at: writes[0][1].retry_claimed_at,
+    },
     {
       event_id: draft.eventId,
       reference: "DEV-EVT-ABC123-001",
       recipient_email: "client@example.com",
       send_status: "en_attente",
+      retry_claimed_at: "2027-01-02T03:04:05.000Z",
     },
-  ]);
+  );
+  assert.match(writes[0][1].retry_claim_token, /^[0-9a-f-]{36}$/);
   assert.equal(
     Object.keys(writes[0][1]).some((key) => /pdf|content|url|path|amount|total|json/i.test(key)),
     false,
@@ -175,7 +184,12 @@ test("approved quote is generated temporarily, sent and only delivery metadata i
   assert.equal(await pathExists(generator.path), false);
   assert.deepEqual(writes[1], [
     "sent",
-    { id: "quote-1", date: "2027-01-02T03:04:05.000Z", actorId: "staff-1" },
+    {
+      id: "quote-1",
+      date: "2027-01-02T03:04:05.000Z",
+      actorId: "staff-1",
+      claimToken: writes[0][1].retry_claim_token,
+    },
   ]);
 });
 
@@ -245,7 +259,7 @@ test("failed delivery can be regenerated and retried without storing a second qu
           send_status: "echec",
         };
       },
-      async claimQuoteRetry(id) {
+      async claimQuoteRetry(id, _claimedAt, claimToken) {
         claims.push(id);
         return {
           id,
@@ -253,6 +267,7 @@ test("failed delivery can be regenerated and retried without storing a second qu
           reference: "DEV-EVT-ABC123-003",
           recipient_email: draft.recipientEmail,
           send_status: "en_attente",
+          retry_claim_token: claimToken,
         };
       },
       async canStaffAccessEvent() {
@@ -299,6 +314,9 @@ test("malformed quote retry is rejected before the atomic claim", async () => {
           reference: "DEV-MALFORMED",
           send_status: "echec",
         };
+      },
+      async canStaffAccessEvent() {
+        return true;
       },
       async claimQuoteRetry() {
         claims += 1;
@@ -393,6 +411,135 @@ test("ineligible event quote retry is rejected before the atomic claim", async (
   assert.equal(claims, 0);
 });
 
+test("quote retry authorizes the delivery event before exposing metadata", async () => {
+  const checkedEvents = [];
+  const service = createQuoteService({
+    repository: {
+      async getQuoteDelivery() {
+        return {
+          id: "quote-hidden",
+          event_id: "11111111-1111-4111-8111-111111111111",
+          reference: "DEV-HIDDEN",
+          send_status: "envoye",
+        };
+      },
+      async canStaffAccessEvent(eventId) {
+        checkedEvents.push(eventId);
+        return false;
+      },
+    },
+    quoteMailer: {},
+    pdfGenerator: {},
+  });
+
+  await assert.rejects(
+    () =>
+      service.retry(
+        "quote-hidden",
+        { ...draft, approved: true },
+        { id: "staff-1", role: "admin", permissions: [] },
+      ),
+    (error) => error.statusCode === 403,
+  );
+  assert.deepEqual(checkedEvents, ["11111111-1111-4111-8111-111111111111"]);
+});
+
+test("stale pending quote retry can acquire a new lease", async () => {
+  const generator = await temporaryGenerator();
+  const now = new Date("2027-01-03T12:00:00.000Z");
+  let claims = 0;
+  let sends = 0;
+  const service = createQuoteService({
+    now: () => now,
+    repository: {
+      async getQuoteDelivery() {
+        return {
+          id: "quote-stale",
+          event_id: draft.eventId,
+          reference: "DEV-STALE",
+          send_status: "en_attente",
+          retry_claimed_at: "2027-01-03T11:40:00.000Z",
+        };
+      },
+      async canStaffAccessEvent() {
+        return true;
+      },
+      async getEventForQuote() {
+        return { id: draft.eventId, reference: "EVT-STALE", status: "en_preparation" };
+      },
+      async claimQuoteRetry(id, claimedAt, claimToken) {
+        claims += 1;
+        assert.equal(id, "quote-stale");
+        assert.equal(claimedAt, now.toISOString());
+        assert.match(claimToken, /^[0-9a-f-]{36}$/);
+        return {
+          id,
+          event_id: draft.eventId,
+          reference: "DEV-STALE",
+          send_status: "en_attente",
+          retry_claimed_at: claimedAt,
+          retry_claim_token: claimToken,
+        };
+      },
+      async markQuoteSent() {},
+      async markQuoteFailed() {},
+    },
+    quoteMailer: {
+      async sendQuote() {
+        sends += 1;
+      },
+    },
+    pdfGenerator: generator,
+  });
+
+  await service.retry(
+    "quote-stale",
+    { ...draft, approved: true },
+    { id: "staff-1", role: "admin", permissions: [] },
+  );
+
+  assert.equal(claims, 1);
+  assert.equal(sends, 1);
+});
+
+test("fresh pending quote retry keeps its active lease", async () => {
+  const now = new Date("2027-01-03T12:00:00.000Z");
+  let claims = 0;
+  const service = createQuoteService({
+    now: () => now,
+    repository: {
+      async getQuoteDelivery() {
+        return {
+          id: "quote-fresh",
+          event_id: draft.eventId,
+          reference: "DEV-FRESH",
+          send_status: "en_attente",
+          retry_claimed_at: "2027-01-03T11:59:00.000Z",
+        };
+      },
+      async canStaffAccessEvent() {
+        return true;
+      },
+      async claimQuoteRetry() {
+        claims += 1;
+      },
+    },
+    quoteMailer: {},
+    pdfGenerator: {},
+  });
+
+  await assert.rejects(
+    () =>
+      service.retry(
+        "quote-fresh",
+        { ...draft, approved: true },
+        { id: "staff-1", role: "admin", permissions: [] },
+      ),
+    (error) => error.statusCode === 409 && /already being retried/.test(error.message),
+  );
+  assert.equal(claims, 0);
+});
+
 test("quote retry rejects deliveries that are not failed", async () => {
   let claims = 0;
   const service = createQuoteService({
@@ -404,6 +551,9 @@ test("quote retry rejects deliveries that are not failed", async () => {
           reference: "DEV-EVT-ABC123-SENT",
           send_status: "envoye",
         };
+      },
+      async canStaffAccessEvent() {
+        return true;
       },
       async claimQuoteRetry() {
         claims += 1;
@@ -471,7 +621,7 @@ test("two concurrent quote retries send only one email", async () => {
         send_status: deliveryStatus,
       };
     },
-    async claimQuoteRetry() {
+    async claimQuoteRetry(_id, _claimedAt, claimToken) {
       if (deliveryStatus !== "echec") return null;
       deliveryStatus = "en_attente";
       return {
@@ -479,6 +629,7 @@ test("two concurrent quote retries send only one email", async () => {
         event_id: draft.eventId,
         reference: "DEV-EVT-RACE",
         send_status: deliveryStatus,
+        retry_claim_token: claimToken,
       };
     },
     async canStaffAccessEvent() {

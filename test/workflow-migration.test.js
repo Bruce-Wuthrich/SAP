@@ -26,6 +26,17 @@ test("quote delivery RPC attributes the actor and advances the event atomically"
   assert.match(sql, /GRANT EXECUTE ON FUNCTION public\.mark_quote_sent[^;]+TO service_role/s);
 });
 
+test("quote retry claims use an expiring database lease", async () => {
+  const sql = await migrationSql();
+  assert.match(sql, /ADD COLUMN IF NOT EXISTS retry_claimed_at timestamptz/);
+  assert.match(sql, /ADD COLUMN IF NOT EXISTS retry_claim_token uuid/);
+  assert.match(sql, /CREATE OR REPLACE FUNCTION public\.claim_quote_retry\(/);
+  assert.match(sql, /retry_claimed_at <= claimed_at - interval '15 minutes'/);
+  assert.match(sql, /CREATE OR REPLACE FUNCTION public\.mark_quote_failed\(/);
+  assert.match(sql, /retry_claim_token = claim_token/);
+  assert.match(sql, /GRANT EXECUTE ON FUNCTION public\.claim_quote_retry[^;]+TO service_role/s);
+});
+
 test("Gantt insertion appends tasks with a database-enforced unique order", async () => {
   const sql = await migrationSql();
   assert.match(sql, /CREATE OR REPLACE FUNCTION public\.append_gantt_sort_order\(\)/);

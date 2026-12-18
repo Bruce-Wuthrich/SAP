@@ -156,7 +156,7 @@ Exécuter ensuite le script de vérification :
 supabase/tests/verify_schema.sql
 ```
 
-Les instructions détaillées sont disponibles dans [`supabase/README.md`](supabase/README.md).
+Le script `supabase/tests/verify_schema.sql` contrôle ensuite les tables, la RLS, les fonctions et leurs privilèges.
 
 ### 4. Créer le premier Super Admin
 
@@ -251,7 +251,8 @@ SAP/
 - un nouveau profil reste inactif jusqu’à son activation ;
 - les fonctions PostgreSQL privilégiées retirent l’exécution à `PUBLIC`, `anon` et `authenticated` ;
 - les devis PDF sont temporaires et supprimés après traitement ;
-- une reprise de devis doit revendiquer atomiquement une livraison en échec avant l’envoi ;
+- une reprise de devis utilise un bail atomique de 15 minutes avec un jeton propriétaire ;
+- un traitement interrompu peut être repris après expiration du bail, sans qu’un ancien traitement puisse écraser le nouveau ;
 - une livraison acceptée par le fournisseur n’est jamais reclassée automatiquement en échec si la confirmation SQL est incertaine.
 
 ## Validation avant livraison
@@ -272,5 +273,4 @@ La validation statique du SQL ne remplace pas l’exécution réelle des migrati
 
 - [`CAHIER_DES_CHARGES.md`](CAHIER_DES_CHARGES.md) — besoins fonctionnels ;
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — architecture et parcours de données ;
-- [`supabase/README.md`](supabase/README.md) — installation et vérification de Supabase ;
 - [`.env.example`](.env.example) — variables d’environnement attendues.

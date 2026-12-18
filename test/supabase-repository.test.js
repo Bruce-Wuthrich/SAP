@@ -127,82 +127,69 @@ test("quote repository loads the current event status", async () => {
   assert.match(selectedColumns, /status/);
 });
 
-test("quote repository marks failure only while delivery is pending", async () => {
-  const filters = [];
-  const query = {
-    eq(column, value) {
-      filters.push([column, value]);
-      return query;
-    },
-    then(resolve) {
-      return Promise.resolve({ data: null, error: null }).then(resolve);
-    },
-  };
+test("quote repository marks failure only for the owning claim", async () => {
+  const operations = [];
   const client = {
-    from(table) {
-      assert.equal(table, "quote_deliveries");
-      return {
-        update(payload) {
-          assert.deepEqual(payload, {
-            send_status: "echec",
-            delivery_date: "2027-01-03T03:04:05.000Z",
-          });
-          return query;
-        },
-      };
+    async rpc(name, payload) {
+      operations.push([name, payload]);
+      return { data: { id: payload.quote_delivery_id, send_status: "echec" }, error: null };
     },
   };
   const repository = createSupabaseRepository(client);
 
-  await repository.markQuoteFailed("quote-1", "2027-01-03T03:04:05.000Z");
+  await repository.markQuoteFailed(
+    "quote-1",
+    "2027-01-03T03:04:05.000Z",
+    "22222222-2222-4222-8222-222222222222",
+  );
 
-  assert.deepEqual(filters, [
-    ["id", "quote-1"],
-    ["send_status", "en_attente"],
+  assert.deepEqual(operations, [
+    [
+      "mark_quote_failed",
+      {
+        quote_delivery_id: "quote-1",
+        failed_at: "2027-01-03T03:04:05.000Z",
+        claim_token: "22222222-2222-4222-8222-222222222222",
+      },
+    ],
   ]);
 });
 
-test("quote repository atomically claims only failed deliveries", async () => {
-  const filters = [];
-  const query = {
-    eq(column, value) {
-      filters.push([column, value]);
-      return query;
-    },
-    select() {
-      return query;
-    },
-    async maybeSingle() {
+test("quote repository atomically claims failed or stale deliveries through a lease RPC", async () => {
+  const operations = [];
+  const client = {
+    async rpc(name, payload) {
+      operations.push([name, payload]);
       return {
         data: {
-          id: "quote-1",
+          id: payload.quote_delivery_id,
           event_id: "event-1",
           reference: "DEV-001",
           send_status: "en_attente",
+          retry_claimed_at: payload.claimed_at,
         },
         error: null,
       };
     },
   };
-  const client = {
-    from(table) {
-      assert.equal(table, "quote_deliveries");
-      return {
-        update(payload) {
-          assert.deepEqual(payload, { send_status: "en_attente", delivery_date: null });
-          return query;
-        },
-      };
-    },
-  };
   const repository = createSupabaseRepository(client);
 
-  const claimed = await repository.claimQuoteRetry("quote-1");
+  const claimed = await repository.claimQuoteRetry(
+    "quote-1",
+    "2027-01-03T12:00:00.000Z",
+    "22222222-2222-4222-8222-222222222222",
+  );
 
   assert.equal(claimed.send_status, "en_attente");
-  assert.deepEqual(filters, [
-    ["id", "quote-1"],
-    ["send_status", "echec"],
+  assert.deepEqual(operations, [
+    [
+      "claim_quote_retry",
+      {
+        quote_delivery_id: "quote-1",
+        claimed_at: "2027-01-03T12:00:00.000Z",
+        claim_token: "22222222-2222-4222-8222-222222222222",
+      },
+    ],
   ]);
 });
 
@@ -254,8 +241,17 @@ test("quote repository stores and updates delivery metadata without quote conten
   };
 
   const created = await repository.createQuoteDelivery(metadata);
-  await repository.markQuoteSent(created.id, "2027-01-02T03:04:05.000Z", "staff-1");
-  await repository.markQuoteFailed(created.id, "2027-01-03T03:04:05.000Z");
+  await repository.markQuoteSent(
+    created.id,
+    "2027-01-02T03:04:05.000Z",
+    "staff-1",
+    "22222222-2222-4222-8222-222222222222",
+  );
+  await repository.markQuoteFailed(
+    created.id,
+    "2027-01-03T03:04:05.000Z",
+    "22222222-2222-4222-8222-222222222222",
+  );
 
   assert.deepEqual(operations[0], ["quote_deliveries", "insert", metadata]);
   assert.equal(
@@ -271,12 +267,17 @@ test("quote repository stores and updates delivery metadata without quote conten
       quote_delivery_id: "quote-1",
       delivered_at: "2027-01-02T03:04:05.000Z",
       actor_id: "staff-1",
+      claim_token: "22222222-2222-4222-8222-222222222222",
     },
   ]);
   assert.deepEqual(operations[3], [
-    "quote_deliveries",
-    "update",
-    { send_status: "echec", delivery_date: "2027-01-03T03:04:05.000Z" },
+    "rpc",
+    "mark_quote_failed",
+    {
+      quote_delivery_id: "quote-1",
+      failed_at: "2027-01-03T03:04:05.000Z",
+      claim_token: "22222222-2222-4222-8222-222222222222",
+    },
   ]);
 });
 
